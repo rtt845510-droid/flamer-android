@@ -207,8 +207,7 @@ private fun ChatScreen(modifier: Modifier = Modifier) {
                         Icon(Icons.Default.SmartToy, contentDescription = null, tint = OrangeLight, modifier = Modifier.size(18.dp))
                         Text("FLAMER CORE", color = OrangeLight, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
                     }
-                    Text("Больше, чем
-просто чат.", color = White, fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
+                    Text("Больше, чем\nпросто чат.", color = White, fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
                     Text("Твой будущий компаньон для идей, проектов и повседневных задач.", color = Color(0xFFC2B9B5), fontSize = 13.sp, lineHeight = 19.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(Modifier.size(7.dp).background(Green, CircleShape))
