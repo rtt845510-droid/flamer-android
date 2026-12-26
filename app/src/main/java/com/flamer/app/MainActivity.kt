@@ -1,6 +1,15 @@
 package com.flamer.app
 
 import android.content.Context
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
+import android.speech.tts.TextToSpeech
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import java.util.Locale
 import android.os.Bundle
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -29,6 +39,8 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -95,6 +107,11 @@ private fun FlamerApp(context: Context) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var voiceDraft by remember { mutableStateOf("") }
+    var voiceReply by remember { mutableStateOf("") }
+    var voiceSending by remember { mutableStateOf(false) }
+    var voiceListening by remember { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val active = chats.firstOrNull { it.id == activeId }
@@ -123,7 +140,8 @@ private fun FlamerApp(context: Context) {
             NavigationBar(containerColor = Color(0xFF15171B)) {
                 NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Default.ChatBubbleOutline, null) }, label = { Text("Чат") })
                 NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Default.History, null) }, label = { Text("История") })
-                NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
+                NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Default.Mic, null) }, label = { Text("Голос") })
+                NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
             }
         }
     ) { padding ->
@@ -154,6 +172,23 @@ private fun FlamerApp(context: Context) {
                 }
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
+            2 -> VoiceScreen(
+                Modifier.padding(padding), voiceDraft, voiceReply, voiceSending, voiceListening, voiceError,
+                onRecognized = { voiceDraft = it; voiceError = "" },
+                onListeningChanged = { voiceListening = it },
+                onListenError = { voiceError = it; voiceListening = false },
+                onSend = {
+                    val question = voiceDraft.trim()
+                    if (question.isNotEmpty() && !voiceSending) {
+                        voiceSending = true; voiceReply = ""; voiceError = ""
+                        scope.launch {
+                            try { voiceReply = sendToFlamerCore(question) }
+                            catch (e: Exception) { voiceError = e.message ?: "Не удалось получить ответ" }
+                            finally { voiceSending = false }
+                        }
+                    }
+                }
+            )
             else -> SettingsScreen(Modifier.padding(padding))
         }
     }
@@ -180,6 +215,19 @@ private fun ChatScreen(
     modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
     sending: Boolean, onNew: () -> Unit, onSend: () -> Unit
 ) {
+    val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
+    var typingTarget by remember { mutableStateOf<String?>(null) }
+    var typingText by remember { mutableStateOf("") }
+    LaunchedEffect(lastAssistant) {
+        if (lastAssistant != null) {
+            typingTarget = lastAssistant
+            typingText = ""
+            for (i in lastAssistant.indices) {
+                typingText = lastAssistant.substring(0, i + 1)
+                kotlinx.coroutines.delay(13)
+            }
+        } else { typingTarget = null; typingText = "" }
+    }
     Column(modifier.fillMaxSize().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
@@ -206,7 +254,7 @@ private fun ChatScreen(
                 Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(15.dp)
             ) {
-                items(messages) { msg ->
+                itemsIndexed(messages) { index, msg ->
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = if (msg.user) Arrangement.End else Arrangement.Start,
@@ -220,7 +268,7 @@ private fun ChatScreen(
                             color = if (msg.user) Color(0xFF303238) else Bg,
                             shape = RoundedCornerShape(18.dp)
                         ) {
-                            Text(msg.text, color = White, fontSize = 15.sp, lineHeight = 22.sp,
+                            Text(if (index == messages.lastIndex && !msg.user && typingTarget == msg.text) typingText else msg.text, color = White, fontSize = 15.sp, lineHeight = 22.sp,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
                         }
                     }
@@ -417,6 +465,123 @@ private fun FlameBuddy(
     }
 }
 
+
+@Composable
+private fun VoiceScreen(
+    modifier: Modifier,
+    draft: String,
+    reply: String,
+    sending: Boolean,
+    listening: Boolean,
+    error: String,
+    onRecognized: (String) -> Unit,
+    onListeningChanged: (Boolean) -> Unit,
+    onListenError: (String) -> Unit,
+    onSend: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) onListenError("Нужно разрешение на микрофон для голосового режима.")
+    }
+    val recognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+    val tts = remember(context) { TextToSpeech(context) {} }
+    DisposableEffect(recognizer) { onDispose { recognizer?.destroy() } }
+    DisposableEffect(tts) { onDispose { tts.stop(); tts.shutdown() } }
+    DisposableEffect(recognizer) {
+        recognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: android.os.Bundle?) { onListeningChanged(true) }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { onListeningChanged(false) }
+            override fun onError(errorCode: Int) {
+                onListeningChanged(false)
+                onListenError(when (errorCode) {
+                    SpeechRecognizer.ERROR_NO_MATCH -> "Не расслышал. Попробуй ещё раз."
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Не услышал речь."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет разрешения на микрофон."
+                    else -> "Распознавание не удалось. Попробуй ещё раз."
+                })
+            }
+            override fun onResults(results: android.os.Bundle?) {
+                onListeningChanged(false)
+                results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onRecognized)
+            }
+            override fun onPartialResults(partialResults: android.os.Bundle?) {}
+            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+        })
+        onDispose { }
+    }
+    LaunchedEffect(reply) {
+        if (reply.isNotBlank()) {
+            tts.language = Locale("ru", "RU")
+            tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_reply")
+        }
+    }
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Голосовой режим", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("Говори с FLAMER — он распознает речь и озвучит ответ.", color = Muted, fontSize = 14.sp)
+        Spacer(Modifier.height(4.dp))
+        FlameBuddy(sending || listening, Modifier.size(145.dp), when {
+            listening -> "listening"
+            sending -> "thinking"
+            reply.isNotBlank() -> "happy"
+            else -> "calm"
+        })
+        Text(when {
+            listening -> "Слушаю тебя…"
+            sending -> "Обдумываю ответ…"
+            reply.isNotBlank() -> "Ответ готов — слушай."
+            else -> "Нажми на микрофон и говори."
+        }, color = if (listening) Orange else White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ТВОЯ ФРАЗА", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(draft.ifBlank { "Здесь появится распознанная речь." }, color = if (draft.isBlank()) Muted else White, fontSize = 15.sp)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = {
+                if (recognizer == null) onListenError("На устройстве недоступно распознавание речи.")
+                else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
+                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    }
+                    recognizer.startListening(intent)
+                } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }, enabled = !sending, colors = ButtonDefaults.buttonColors(containerColor = Orange)) {
+                Icon(if (listening) Icons.Default.MicOff else Icons.Default.Mic, null)
+                Spacer(Modifier.width(8.dp)); Text(if (listening) "Слушаю" else "Говорить")
+            }
+            Button(onClick = onSend, enabled = draft.isNotBlank() && !sending, colors = ButtonDefaults.buttonColors(containerColor = Raised)) {
+                Text(if (sending) "Жди…" else "Отправить")
+            }
+        }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFF8A75), fontSize = 13.sp)
+        if (reply.isNotBlank()) {
+            Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("ОТВЕТ FLAMER", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(reply, color = White, fontSize = 14.sp, lineHeight = 21.sp)
+                    TextButton(onClick = { tts.language = Locale("ru", "RU"); tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_repeat") }) {
+                        Icon(Icons.Default.Mic, null); Spacer(Modifier.width(6.dp)); Text("Повторить голосом")
+                    }
+                }
+            }
+        }
+        Text("Распознавание и озвучивание используют системные службы Android.", color = Muted, fontSize = 11.sp)
+    }
+}
+
 @Composable
 private fun HistoryScreen(
     modifier: Modifier, chats: List<Session>, onOpen: (String) -> Unit,
@@ -473,7 +638,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                 Text("Синхронизации между устройствами пока нет.", color = Muted, fontSize = 12.sp)
             }
         }
-        Text("FLAMER · 0.4.0", color = Muted, fontSize = 12.sp)
+        Text("FLAMER · 0.5.0", color = Muted, fontSize = 12.sp)
     }
 }
 
