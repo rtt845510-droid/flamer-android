@@ -177,9 +177,8 @@ private fun FlamerApp(context: Context) {
                 onRecognized = { voiceDraft = it; voiceError = "" },
                 onListeningChanged = { voiceListening = it },
                 onListenError = { voiceError = it; voiceListening = false },
-                onSend = {
-                    val question = voiceDraft.trim()
-                    if (question.isNotEmpty() && !voiceSending) {
+                onSend = { question ->
+                    if (question.isNotBlank() && !voiceSending) {
                         voiceSending = true; voiceReply = ""; voiceError = ""
                         scope.launch {
                             try { voiceReply = sendToFlamerCore(question) }
@@ -311,160 +310,134 @@ private fun FlameBuddy(
     modifier: Modifier = Modifier,
     mood: String = if (thinking) "thinking" else "calm"
 ) {
-    val transition = rememberInfiniteTransition(label = "flamer_buddy")
+    val transition = rememberInfiniteTransition(label = "flamer_alive")
     val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (thinking) 900 else 2600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "living_motion"
+        0f, (2f * Math.PI).toFloat(),
+        infiniteRepeatable(tween(
+            durationMillis = when (mood) {
+                "excited", "happy", "talking" -> 850
+                "thinking" -> 1250
+                "listening" -> 1750
+                else -> 2300
+            }, easing = LinearEasing
+        )), label = "body_motion"
     )
     val blink by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(90, delayMillis = 3600, easing = FastOutSlowInEasing),
+        1f, 0.08f,
+        infiniteRepeatable(
+            animation = keyframes { durationMillis = 4200; 1f at 0; 1f at 3850; 0.08f at 3920; 1f at 4000 },
             repeatMode = RepeatMode.Restart
-        ),
-        label = "blink"
+        ), label = "blink"
     )
-    val breathe = kotlin.math.sin(phase * 2f * Math.PI).toFloat()
-    val scale = 1f + breathe * if (thinking) 0.045f else 0.018f
-
+    val mouthPulse by transition.animateFloat(
+        0.12f, 1f,
+        infiniteRepeatable(tween(190, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "mouth"
+    )
+    val t = phase
+    val wave = kotlin.math.sin(t).toFloat()
+    val wave2 = kotlin.math.sin(t * 1.7f + 0.8f).toFloat()
+    val speaking = mood == "talking" || mood == "listening"
+    val mouthOpen = if (speaking) 0.045f + mouthPulse * 0.105f else if (mood == "excited") 0.10f else 0.035f
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val sway = kotlin.math.sin(phase * 2f * Math.PI).toFloat()
-        val tilt = if (mood == "thinking") -0.035f else if (mood == "listening") 0.025f else 0f
-        val cx = w * (0.5f + tilt + sway * 0.018f)
-
-        // Мягкое свечение — огонёк не плоская наклейка, а светящийся персонаж.
-        drawCircle(
-            color = Color(0xFFFF7139).copy(alpha = if (thinking) 0.22f else 0.13f),
-            radius = w * (0.47f + breathe * 0.015f),
-            center = androidx.compose.ui.geometry.Offset(cx, h * 0.56f)
-        )
-
-        val body = Path().apply {
-            moveTo(cx, h * (0.035f + sway * 0.018f))
-            cubicTo(w * 0.62f, h * 0.20f, w * 0.91f, h * 0.29f, w * 0.84f, h * 0.63f)
-            cubicTo(w * 0.80f, h * 0.88f, w * 0.66f, h * 0.97f, cx, h * 0.96f)
-            cubicTo(w * 0.27f, h * 0.98f, w * 0.10f, h * 0.79f, w * 0.15f, h * 0.55f)
-            cubicTo(w * 0.18f, h * 0.37f, w * 0.35f, h * 0.29f, w * (0.38f - sway * 0.025f), h * 0.16f)
-            cubicTo(w * 0.43f, h * 0.25f, w * 0.48f, h * 0.25f, cx, h * (0.035f + sway * 0.018f))
-            close()
+        val bob = wave * h * if (mood == "excited" || mood == "happy") 0.035f else 0.018f
+        val cx = w * 0.5f + wave2 * w * 0.018f
+        val bodyTop = h * 0.035f + bob
+        val eyeColor = Color(0xFF54271F)
+        val glowAlpha = when (mood) {
+            "thinking" -> 0.25f
+            "talking", "listening" -> 0.30f
+            "excited", "happy" -> 0.34f
+            else -> 0.20f
         }
-        // Руки и ладони: поза зависит от эмоции, а движение — от фазы анимации.
-        val armWave = kotlin.math.sin(phase * 2f * Math.PI).toFloat()
-        val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.19f, h * 0.64f)
-        val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.81f, h * 0.64f)
+        drawCircle(Color(0xFFFF7139).copy(alpha = glowAlpha), w * (0.48f + wave * 0.025f), androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
+        drawCircle(Color(0xFFFFB36B).copy(alpha = 0.10f), w * 0.34f, androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
+
+        // Arms are separate animated limbs, not static decorations.
+        val shoulderY = h * 0.62f + bob
+        val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.22f, shoulderY)
+        val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.78f, shoulderY)
         val leftHand: androidx.compose.ui.geometry.Offset
         val rightHand: androidx.compose.ui.geometry.Offset
         when (mood) {
-            "happy", "excited" -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.34f + armWave * 0.055f))
-                rightHand = androidx.compose.ui.geometry.Offset(w * 0.945f, h * (0.34f - armWave * 0.055f))
+            "excited", "happy" -> {
+                leftHand = androidx.compose.ui.geometry.Offset(w * (0.035f + wave * 0.018f), h * (0.28f + wave2 * 0.08f))
+                rightHand = androidx.compose.ui.geometry.Offset(w * (0.965f - wave * 0.018f), h * (0.28f - wave2 * 0.08f))
             }
             "listening" -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * 0.57f)
-                rightHand = androidx.compose.ui.geometry.Offset(w * 0.91f, h * (0.25f + armWave * 0.025f))
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.53f + wave * 0.045f))
+                rightHand = androidx.compose.ui.geometry.Offset(w * 0.93f, h * (0.24f + wave2 * 0.035f))
             }
             "thinking" -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.075f, h * 0.78f)
-                rightHand = androidx.compose.ui.geometry.Offset(w * 0.72f, h * 0.39f)
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.07f, h * (0.79f + wave * 0.025f))
+                rightHand = androidx.compose.ui.geometry.Offset(w * (0.70f + wave2 * 0.035f), h * (0.39f + wave * 0.025f))
             }
-            "error" -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.06f, h * 0.78f)
-                rightHand = androidx.compose.ui.geometry.Offset(w * 0.94f, h * 0.78f)
+            "talking" -> {
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.43f + wave * 0.11f))
+                rightHand = androidx.compose.ui.geometry.Offset(w * 0.945f, h * (0.43f - wave * 0.11f))
             }
             else -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.76f + armWave * 0.018f))
-                rightHand = androidx.compose.ui.geometry.Offset(w * 0.945f, h * (0.76f - armWave * 0.018f))
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.73f + wave * 0.055f))
+                rightHand = androidx.compose.ui.geometry.Offset(w * 0.945f, h * (0.73f - wave * 0.055f))
             }
         }
-        val armPaint = Brush.linearGradient(listOf(Color(0xFFFFD49A), Orange, Color(0xFFCF482D)))
-        val armStroke = androidx.compose.ui.graphics.drawscope.Stroke(
-            width = w * 0.075f,
-            cap = StrokeCap.Round,
-            join = androidx.compose.ui.graphics.StrokeJoin.Round
-        )
+        val armBrush = Brush.linearGradient(listOf(Color(0xFFFFE0A6), Color(0xFFFF9A4D), Color(0xFFE6532D)))
+        val armStyle = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.072f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
         val leftArm = Path().apply {
             moveTo(leftShoulder.x, leftShoulder.y)
-            cubicTo(w * 0.11f, h * 0.66f, leftHand.x - w * 0.025f, leftHand.y + h * 0.07f, leftHand.x, leftHand.y)
+            cubicTo(w * (0.10f + wave * 0.025f), h * 0.68f + bob, leftHand.x - w * 0.04f, leftHand.y + h * 0.12f, leftHand.x, leftHand.y)
         }
         val rightArm = Path().apply {
             moveTo(rightShoulder.x, rightShoulder.y)
-            cubicTo(w * 0.89f, h * 0.66f, rightHand.x + w * 0.025f, rightHand.y + h * 0.07f, rightHand.x, rightHand.y)
+            cubicTo(w * (0.90f - wave * 0.025f), h * 0.68f + bob, rightHand.x + w * 0.04f, rightHand.y + h * 0.12f, rightHand.x, rightHand.y)
         }
-        drawPath(leftArm, armPaint, style = armStroke)
-        drawPath(rightArm, armPaint, style = armStroke)
-        drawCircle(Color(0xFFFFD49A), w * 0.058f, leftHand)
-        drawCircle(Color(0xFFFFD49A), w * 0.058f, rightHand)
+        drawPath(leftArm, armBrush, style = armStyle)
+        drawPath(rightArm, armBrush, style = armStyle)
+        drawCircle(Color(0xFFFFD49A), w * 0.060f, leftHand)
+        drawCircle(Color(0xFFFFD49A), w * 0.060f, rightHand)
+        drawCircle(Color.White.copy(alpha = 0.30f), w * 0.023f, androidx.compose.ui.geometry.Offset(leftHand.x - w * 0.015f, leftHand.y - h * 0.015f))
+        drawCircle(Color.White.copy(alpha = 0.30f), w * 0.023f, androidx.compose.ui.geometry.Offset(rightHand.x - w * 0.015f, rightHand.y - h * 0.015f))
 
-        drawPath(
-            body,
-            Brush.verticalGradient(
-                colors = listOf(Color(0xFFFFE0A6), Color(0xFFFF9A4D), Orange, Color(0xFFB93626))
-            )
-        )
+        val body = Path().apply {
+            moveTo(cx, bodyTop)
+            cubicTo(w * 0.64f, h * 0.19f + bob, w * 0.91f, h * 0.30f + bob, w * 0.85f, h * 0.62f + bob)
+            cubicTo(w * 0.82f, h * 0.88f + bob, w * 0.65f, h * 0.97f + bob, cx, h * 0.96f + bob)
+            cubicTo(w * 0.28f, h * 0.98f + bob, w * 0.10f, h * 0.80f + bob, w * 0.15f, h * 0.55f + bob)
+            cubicTo(w * 0.18f, h * 0.36f + bob, w * 0.35f, h * 0.28f + bob, w * 0.39f, h * 0.15f + bob)
+            cubicTo(w * 0.44f, h * 0.24f + bob, w * 0.48f, h * 0.25f + bob, cx, bodyTop)
+            close()
+        }
+        drawPath(body, Brush.verticalGradient(listOf(Color(0xFFFFE8B8), Color(0xFFFFB45F), Color(0xFFFF7139), Color(0xFFC83D28))))
+        drawOval(Color(0xFFFFE0A6).copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.48f + bob), androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.38f))
 
-        // Внутреннее тёплое ядро.
-        drawOval(
-            color = Color(0xFFFFD49A).copy(alpha = 0.45f),
-            topLeft = androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.48f),
-            size = androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.39f)
-        )
-
-        val eyeY = h * if (mood == "thinking") 0.53f else 0.56f
+        val eyeY = h * (if (mood == "thinking") 0.525f else 0.55f) + bob
         val eyeW = w * 0.105f
-        val eyeH = h * 0.105f * blink
-        val eyeColor = Color(0xFF552B22)
-        val leftEye = androidx.compose.ui.geometry.Offset(w * 0.385f, eyeY)
-        val rightEye = androidx.compose.ui.geometry.Offset(w * 0.615f, eyeY)
-        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - eyeW / 2f, leftEye.y - eyeH / 2f),
-            androidx.compose.ui.geometry.Size(eyeW, eyeH.coerceAtLeast(h * 0.012f)))
-        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - eyeW / 2f, rightEye.y - eyeH / 2f),
-            androidx.compose.ui.geometry.Size(eyeW, eyeH.coerceAtLeast(h * 0.012f)))
+        val eyeH = (h * 0.11f * blink).coerceAtLeast(h * 0.012f)
+        val eyeOffset = if (mood == "happy" || mood == "excited") h * 0.015f else 0f
+        val leftEye = androidx.compose.ui.geometry.Offset(w * 0.385f, eyeY + eyeOffset)
+        val rightEye = androidx.compose.ui.geometry.Offset(w * 0.615f, eyeY + eyeOffset)
+        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - eyeW / 2f, leftEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(eyeW, eyeH))
+        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - eyeW / 2f, rightEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(eyeW, eyeH))
 
-        val mouth = Path().apply {
-            val y = h * 0.715f
-            when (mood) {
-                "thinking" -> {
-                    moveTo(w * 0.45f, y)
-                    cubicTo(w * 0.49f, y - h * 0.025f, w * 0.53f, y - h * 0.025f, w * 0.57f, y)
-                }
-                "listening" -> {
-                    moveTo(w * 0.445f, y - h * 0.01f)
-                    cubicTo(w * 0.49f, y + h * 0.055f, w * 0.53f, y + h * 0.055f, w * 0.575f, y - h * 0.01f)
-                }
-                "happy" -> {
-                    moveTo(w * 0.42f, y - h * 0.015f)
-                    cubicTo(w * 0.47f, y + h * 0.09f, w * 0.55f, y + h * 0.09f, w * 0.59f, y - h * 0.015f)
-                }
-                else -> {
-                    moveTo(w * 0.445f, y)
-                    cubicTo(w * 0.48f, y + h * 0.045f, w * 0.52f, y + h * 0.045f, w * 0.555f, y)
-                }
+        val mouthY = h * 0.70f + bob
+        if (speaking || mood == "excited") {
+            drawOval(eyeColor, androidx.compose.ui.geometry.Offset(w * 0.455f, mouthY - h * mouthOpen * 0.35f), androidx.compose.ui.geometry.Size(w * 0.09f, h * mouthOpen))
+            drawOval(Color(0xFFFFA18A), androidx.compose.ui.geometry.Offset(w * 0.475f, mouthY + h * mouthOpen * 0.16f), androidx.compose.ui.geometry.Size(w * 0.05f, h * mouthOpen * 0.24f))
+        } else {
+            val smile = Path().apply {
+                moveTo(w * 0.43f, mouthY)
+                cubicTo(w * 0.47f, mouthY + h * 0.065f, w * 0.54f, mouthY + h * 0.065f, w * 0.58f, mouthY)
             }
+            drawPath(smile, eyeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.032f, cap = StrokeCap.Round))
         }
-        drawPath(
-            mouth,
-            color = eyeColor,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.035f, cap = StrokeCap.Round)
-        )
-
-        // Маленький блик делает взгляд менее похожим на две нарисованные точки.
         if (blink > 0.5f) {
-            drawCircle(Color.White.copy(alpha = 0.8f), w * 0.018f,
-                androidx.compose.ui.geometry.Offset(leftEye.x - w * 0.018f, leftEye.y - h * 0.018f))
-            drawCircle(Color.White.copy(alpha = 0.8f), w * 0.018f,
-                androidx.compose.ui.geometry.Offset(rightEye.x - w * 0.018f, rightEye.y - h * 0.018f))
+            drawCircle(Color.White.copy(alpha = 0.85f), w * 0.018f, androidx.compose.ui.geometry.Offset(leftEye.x - w * 0.018f, leftEye.y - h * 0.02f))
+            drawCircle(Color.White.copy(alpha = 0.85f), w * 0.018f, androidx.compose.ui.geometry.Offset(rightEye.x - w * 0.018f, rightEye.y - h * 0.02f))
         }
     }
 }
-
 
 @Composable
 private fun VoiceScreen(
@@ -477,108 +450,154 @@ private fun VoiceScreen(
     onRecognized: (String) -> Unit,
     onListeningChanged: (Boolean) -> Unit,
     onListenError: (String) -> Unit,
-    onSend: () -> Unit
+    onSend: (String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) onListenError("Нужно разрешение на микрофон для голосового режима.")
-    }
+    val latestSend by rememberUpdatedState(onSend)
+    val latestRecognized by rememberUpdatedState(onRecognized)
+    val latestListening by rememberUpdatedState(onListeningChanged)
+    val latestError by rememberUpdatedState(onListenError)
     val recognizer = remember(context) {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
     val tts = remember(context) { TextToSpeech(context) {} }
-    DisposableEffect(recognizer) { onDispose { recognizer?.destroy() } }
-    DisposableEffect(tts) { onDispose { tts.stop(); tts.shutdown() } }
+    val startListening = remember(recognizer) {
+        {
+            if (recognizer != null) {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                try { recognizer.startListening(intent); latestListening(true) }
+                catch (_: Exception) { latestError("Не удалось запустить микрофон. Нажми «Повторить».") }
+            } else latestError("На устройстве недоступно распознавание речи.")
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startListening() else latestError("Нужно разрешение на микрофон для голосового режима.")
+    }
     DisposableEffect(recognizer) {
         recognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: android.os.Bundle?) { onListeningChanged(true) }
+            override fun onReadyForSpeech(params: android.os.Bundle?) { latestListening(true) }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { onListeningChanged(false) }
+            override fun onEndOfSpeech() { latestListening(false) }
             override fun onError(errorCode: Int) {
-                onListeningChanged(false)
-                onListenError(when (errorCode) {
-                    SpeechRecognizer.ERROR_NO_MATCH -> "Не расслышал. Попробуй ещё раз."
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Не услышал речь."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет разрешения на микрофон."
-                    else -> "Распознавание не удалось. Попробуй ещё раз."
-                })
+                latestListening(false)
+                if (errorCode != SpeechRecognizer.ERROR_CLIENT) latestError(
+                    when (errorCode) {
+                        SpeechRecognizer.ERROR_NO_MATCH -> "Не расслышал. Скажи ещё раз."
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Я слушаю. Скажи что-нибудь."
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет разрешения на микрофон."
+                        else -> "Потерял звук. Нажми «Повторить»."
+                    }
+                )
             }
             override fun onResults(results: android.os.Bundle?) {
-                onListeningChanged(false)
-                results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onRecognized)
+                latestListening(false)
+                val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                if (phrase.isNotBlank()) {
+                    latestRecognized(phrase)
+                    latestError("")
+                    latestSend(phrase)
+                } else latestError("Не разобрал фразу. Попробуй ещё раз.")
             }
             override fun onPartialResults(partialResults: android.os.Bundle?) {}
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
         })
-        onDispose { }
+        onDispose { recognizer?.destroy() }
+    }
+    DisposableEffect(tts, recognizer) {
+        tts.language = Locale("ru", "RU")
+        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId == "flamer_voice_reply") {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if (recognizer != null) {
+                            try {
+                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
+                                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                                }
+                                recognizer.startListening(intent)
+                                latestListening(true)
+                            } catch (_: Exception) { latestError("Нажми «Повторить», чтобы продолжить разговор.") }
+                        }
+                    }, 350)
+                }
+            }
+            override fun onError(utteranceId: String?) {}
+        })
+        onDispose { tts.stop(); tts.shutdown() }
+    }
+    LaunchedEffect(Unit) {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startListening()
+        } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
     LaunchedEffect(reply) {
-        if (reply.isNotBlank()) {
-            tts.language = Locale("ru", "RU")
-            tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_reply")
-        }
+        if (reply.isNotBlank()) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_reply")
     }
     Column(
-        modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
+        modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.Center
     ) {
-        Text("Голосовой режим", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("Говори с FLAMER — он распознает речь и озвучит ответ.", color = Muted, fontSize = 14.sp)
-        Spacer(Modifier.height(4.dp))
-        FlameBuddy(sending || listening, Modifier.size(145.dp), when {
-            listening -> "listening"
+        Text("FLAMER VOICE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("Просто говори. Я слушаю.", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(20.dp))
+        FlameBuddy(sending || listening, Modifier.size(230.dp), when {
             sending -> "thinking"
-            reply.isNotBlank() -> "happy"
+            listening -> "listening"
+            reply.isNotBlank() -> "talking"
             else -> "calm"
         })
+        Spacer(Modifier.height(16.dp))
         Text(when {
             listening -> "Слушаю тебя…"
-            sending -> "Обдумываю ответ…"
-            reply.isNotBlank() -> "Ответ готов — слушай."
-            else -> "Нажми на микрофон и говори."
-        }, color = if (listening) Orange else White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            sending -> "Думаю над ответом…"
+            reply.isNotBlank() -> "Отвечаю голосом"
+            else -> "Готов к разговору"
+        }, color = if (listening) Orange else White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
         Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ТВОЯ ФРАЗА", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(draft.ifBlank { "Здесь появится распознанная речь." }, color = if (draft.isBlank()) Muted else White, fontSize = 15.sp)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = {
-                if (recognizer == null) onListenError("На устройстве недоступно распознавание речи.")
-                else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
-                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                    }
-                    recognizer.startListening(intent)
-                } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }, enabled = !sending, colors = ButtonDefaults.buttonColors(containerColor = Orange)) {
-                Icon(if (listening) Icons.Default.MicOff else Icons.Default.Mic, null)
-                Spacer(Modifier.width(8.dp)); Text(if (listening) "Слушаю" else "Говорить")
-            }
-            Button(onClick = onSend, enabled = draft.isNotBlank() && !sending, colors = ButtonDefaults.buttonColors(containerColor = Raised)) {
-                Text(if (sending) "Жди…" else "Отправить")
-            }
-        }
-        if (error.isNotBlank()) Text(error, color = Color(0xFFFF8A75), fontSize = 13.sp)
-        if (reply.isNotBlank()) {
-            Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ОТВЕТ FLAMER", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text(reply, color = White, fontSize = 14.sp, lineHeight = 21.sp)
-                    TextButton(onClick = { tts.language = Locale("ru", "RU"); tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_repeat") }) {
-                        Icon(Icons.Default.Mic, null); Spacer(Modifier.width(6.dp)); Text("Повторить голосом")
-                    }
+                Text("ТЫ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(draft.ifBlank { "Твоя речь появится здесь…" }, color = if (draft.isBlank()) Muted else White, fontSize = 14.sp)
+                if (reply.isNotBlank()) {
+                    Divider(color = Raised)
+                    Text("FLAMER", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(reply, color = White, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        Text("Распознавание и озвучивание используют системные службы Android.", color = Muted, fontSize = 11.sp)
+        if (error.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(error, color = Color(0xFFFF8A75), fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startListening()
+                else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            enabled = !sending,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Orange)
+        ) {
+            Icon(Icons.Default.Mic, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Повторить / продолжить")
+        }
+        Text("Голосовой диалог без кнопки отправки", color = Muted, fontSize = 11.sp)
     }
 }
 
