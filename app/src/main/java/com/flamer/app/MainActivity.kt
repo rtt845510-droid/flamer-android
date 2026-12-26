@@ -247,7 +247,7 @@ private fun ChatScreen(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FlameBuddy(sending, Modifier.size(38.dp), if (sending) "thinking" else if (draft.isNotBlank()) "listening" else "calm")
+            FlameBuddy(sending, Modifier.size(54.dp), if (sending) "thinking_hard" else lastAssistant?.let { gestureForText(it) } ?: if (draft.isNotBlank()) "listening" else "idle")
             Spacer(Modifier.width(10.dp))
             Text("FLAMER", color = White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
             Spacer(Modifier.weight(1f))
@@ -275,7 +275,7 @@ private fun ChatScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         if (!msg.user) {
-                            FlameBuddy(sending, Modifier.padding(top = 4.dp).size(29.dp), if (sending) "thinking" else "calm")
+                            FlameBuddy(sending, Modifier.padding(top = 4.dp).size(38.dp), if (sending && index == messages.lastIndex) "thinking_hard" else gestureForText(msg.text))
                             Spacer(Modifier.width(8.dp))
                         }
                         Surface(
@@ -363,8 +363,13 @@ private fun FlameBuddy(
     val t = phase
     val wave = kotlin.math.sin(t).toFloat()
     val wave2 = kotlin.math.sin(t * 1.7f + 0.8f).toFloat()
-    val speaking = mood == "talking" || mood == "listening"
-    val mouthOpen = if (speaking) 0.045f + mouthPulse * 0.105f else if (mood == "excited") 0.10f else 0.035f
+    val speaking = mood in setOf("talking", "listening", "explaining", "teach", "presenting")
+    val mouthOpen = if (speaking) 0.045f + mouthPulse * 0.105f else if (mood in setOf("excited", "surprised", "celebrate", "success")) 0.10f else 0.035f
+    val pose = GESTURE_POSES[mood] ?: GESTURE_POSES["idle"]!!
+    val leftX by animateFloatAsState(pose.lx, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "left_hand_x")
+    val leftY by animateFloatAsState(pose.ly, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "left_hand_y")
+    val rightX by animateFloatAsState(pose.rx, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "right_hand_x")
+    val rightY by animateFloatAsState(pose.ry, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "right_hand_y")
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -373,9 +378,9 @@ private fun FlameBuddy(
         val bodyTop = h * 0.035f + bob
         val eyeColor = Color(0xFF54271F)
         val glowAlpha = when (mood) {
-            "thinking" -> 0.25f
-            "talking", "listening" -> 0.30f
-            "excited", "happy" -> 0.34f
+            "thinking", "thinking_hard", "analyze", "searching" -> 0.25f
+            "talking", "listening", "explaining", "teach", "presenting" -> 0.30f
+            "excited", "happy", "celebrate", "success", "welcome" -> 0.34f
             else -> 0.20f
         }
         drawCircle(Color(0xFFFF7139).copy(alpha = glowAlpha), w * (0.48f + wave * 0.025f), androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
@@ -385,31 +390,8 @@ private fun FlameBuddy(
         val shoulderY = h * 0.62f + bob
         val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.22f, shoulderY)
         val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.78f, shoulderY)
-        val leftHand: androidx.compose.ui.geometry.Offset
-        val rightHand: androidx.compose.ui.geometry.Offset
-        when (mood) {
-            "excited", "happy" -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * (0.035f + wave * 0.018f), h * (0.28f + wave2 * 0.08f))
-                rightHand = androidx.compose.ui.geometry.Offset(w * (0.965f - wave * 0.018f), h * (0.28f - wave2 * 0.08f))
-            }
-            "listening" -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.53f + wave * 0.045f))
-                rightHand = androidx.compose.ui.geometry.Offset(w * 0.93f, h * (0.24f + wave2 * 0.035f))
-            }
-            "thinking" -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.07f, h * (0.79f + wave * 0.025f))
-                rightHand = androidx.compose.ui.geometry.Offset(w * (0.70f + wave2 * 0.035f), h * (0.39f + wave * 0.025f))
-            }
-            "talking" -> {
-                // Explaining pose: one hand rests low while the other presents an idea.
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.70f)
-                rightHand = androidx.compose.ui.geometry.Offset(w * (0.91f + wave2 * 0.012f), h * (0.39f + wave * 0.018f))
-            }
-            else -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.73f + wave * 0.055f))
-                rightHand = androidx.compose.ui.geometry.Offset(w * 0.945f, h * (0.73f - wave * 0.055f))
-            }
-        }
+        val leftHand = androidx.compose.ui.geometry.Offset(w * (leftX + wave * if (mood in setOf("wave", "greeting", "celebrate", "goodbye")) 0.018f else 0.003f), h * (leftY + bob / h))
+        val rightHand = androidx.compose.ui.geometry.Offset(w * (rightX + wave2 * if (mood in setOf("wave", "greeting", "goodbye")) 0.018f else 0.003f), h * (rightY + bob / h))
         val armBrush = Brush.linearGradient(listOf(Color(0xFFFFE0A6), Color(0xFFFF9A4D), Color(0xFFE6532D)))
         val armStyle = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.072f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
         val leftArm = Path().apply {
@@ -424,6 +406,13 @@ private fun FlameBuddy(
         drawPath(rightArm, armBrush, style = armStyle)
         drawCircle(Color(0xFFFFD49A), w * 0.060f, leftHand)
         drawCircle(Color(0xFFFFD49A), w * 0.060f, rightHand)
+        if (mood in setOf("presenting", "explaining", "welcome", "celebrate", "success", "warning", "stop", "greeting", "wave", "teach", "motivate")) {
+            for (i in -1..1) {
+                val dx = w * i * 0.025f
+                drawLine(Color(0xFFFFD49A), androidx.compose.ui.geometry.Offset(leftHand.x + dx, leftHand.y - h * 0.025f), androidx.compose.ui.geometry.Offset(leftHand.x + dx * 1.25f, leftHand.y - h * 0.085f), strokeWidth = w * 0.018f, cap = StrokeCap.Round)
+                drawLine(Color(0xFFFFD49A), androidx.compose.ui.geometry.Offset(rightHand.x + dx, rightHand.y - h * 0.025f), androidx.compose.ui.Offset(rightHand.x + dx * 1.25f, rightHand.y - h * 0.085f), strokeWidth = w * 0.018f, cap = StrokeCap.Round)
+            }
+        }
         drawCircle(Color.White.copy(alpha = 0.30f), w * 0.023f, androidx.compose.ui.geometry.Offset(leftHand.x - w * 0.015f, leftHand.y - h * 0.015f))
         drawCircle(Color.White.copy(alpha = 0.30f), w * 0.023f, androidx.compose.ui.geometry.Offset(rightHand.x - w * 0.015f, rightHand.y - h * 0.015f))
 
@@ -439,17 +428,17 @@ private fun FlameBuddy(
         drawPath(body, Brush.verticalGradient(listOf(Color(0xFFFFE8B8), Color(0xFFFFB45F), Color(0xFFFF7139), Color(0xFFC83D28))))
         drawOval(Color(0xFFFFE0A6).copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.48f + bob), androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.38f))
 
-        val eyeY = h * (if (mood == "thinking") 0.525f else 0.55f) + bob
+        val eyeY = h * (if (mood in setOf("thinking", "thinking_hard", "analyze", "curious")) 0.525f else 0.55f) + bob
         val eyeW = w * 0.105f
         val eyeH = (h * 0.11f * blink).coerceAtLeast(h * 0.012f)
-        val eyeOffset = if (mood == "happy" || mood == "excited") h * 0.015f else 0f
+        val eyeOffset = if (mood in setOf("happy", "excited", "celebrate", "success", "laugh")) h * 0.015f else 0f
         val leftEye = androidx.compose.ui.geometry.Offset(w * 0.385f, eyeY + eyeOffset)
         val rightEye = androidx.compose.ui.geometry.Offset(w * 0.615f, eyeY + eyeOffset)
         drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - eyeW / 2f, leftEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(eyeW, eyeH))
         drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - eyeW / 2f, rightEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(eyeW, eyeH))
 
         val mouthY = h * 0.70f + bob
-        if (speaking || mood == "excited") {
+        if (speaking || mood in setOf("excited", "surprised", "celebrate", "success", "laugh")) {
             drawOval(eyeColor, androidx.compose.ui.geometry.Offset(w * 0.455f, mouthY - h * mouthOpen * 0.35f), androidx.compose.ui.geometry.Size(w * 0.09f, h * mouthOpen))
             drawOval(Color(0xFFFFA18A), androidx.compose.ui.geometry.Offset(w * 0.475f, mouthY + h * mouthOpen * 0.16f), androidx.compose.ui.geometry.Size(w * 0.05f, h * mouthOpen * 0.24f))
         } else {
@@ -633,11 +622,11 @@ private fun VoiceScreen(
         Text(if (active) "Разговор без лишних нажатий" else "Голосовой разговор", color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(20.dp))
         FlameBuddy(sending || listening || speaking, Modifier.size(230.dp), when {
-            sending -> "thinking"
-            speaking -> "talking"
+            sending -> "thinking_hard"
+            speaking -> gestureForText(reply).let { if (it == "calm") "explaining" else it }
             listening -> "listening"
-            active -> "happy"
-            else -> "calm"
+            active -> "greeting"
+            else -> "idle"
         })
         Spacer(Modifier.height(16.dp))
         Text(when {
