@@ -2,6 +2,10 @@ package com.flamer.app
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.media.MediaPlayer
+import android.util.Base64
+import java.io.File
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -112,6 +117,8 @@ private fun FlamerApp(context: Context) {
     var voiceSending by remember { mutableStateOf(false) }
     var voiceListening by remember { mutableStateOf(false) }
     var voiceError by remember { mutableStateOf("") }
+    var attachedImage by remember { mutableStateOf<Uri?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachedImage = it }
     var deleting by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val active = chats.firstOrNull { it.id == activeId }
@@ -148,18 +155,23 @@ private fun FlamerApp(context: Context) {
         when (tab) {
             0 -> ChatScreen(
                 Modifier.padding(padding), active, draft, { draft = it }, sending,
+                attachedImage != null,
+                { imagePicker.launch("image/*") },
+                { attachedImage = null },
                 { createChat() },
                 {
-                    val text = draft.trim()
-                    if (text.isNotEmpty() && !sending) {
+                    val text = draft.trim().ifBlank { if (attachedImage != null) "Подробно проанализируй это изображение." else "" }
+                    val imageToSend = attachedImage
+                    if ((text.isNotEmpty() || imageToSend != null) && !sending) {
                         val id = active?.id ?: ""
                         if (id.isNotBlank()) {
+                            val userText = if (imageToSend != null) "📷 Изображение\\n$text" else text
                             val old = active?.messages.orEmpty()
-                            saveMessages(id, old + Msg(text, true), if (old.isEmpty()) text.take(42) else null)
-                            draft = ""; sending = true
+                            saveMessages(id, old + Msg(userText, true), if (old.isEmpty()) text.take(42) else null)
+                            draft = ""; attachedImage = null; sending = true
                             scope.launch {
                                 try {
-                                    val answer = sendToFlamerCore(text)
+                                    val answer = sendToFlamerCore(text, context, imageToSend)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -212,7 +224,8 @@ private fun FlamerApp(context: Context) {
 @Composable
 private fun ChatScreen(
     modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
-    sending: Boolean, onNew: () -> Unit, onSend: () -> Unit
+    sending: Boolean, imageAttached: Boolean, onPickImage: () -> Unit, onClearImage: () -> Unit,
+    onNew: () -> Unit, onSend: () -> Unit
 ) {
     val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
     var typingTarget by remember { mutableStateOf<String?>(null) }
@@ -281,11 +294,22 @@ private fun ChatScreen(
             }
         }
 
+        if (imageAttached) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AddPhotoAlternate, null, tint = Orange, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Фото прикреплено — FLAMER сможет его изучить", color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = onClearImage) { Text("Убрать", color = Orange) }
+            }
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)
                 .clip(RoundedCornerShape(26.dp)).background(Raised).padding(start = 17.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onPickImage, enabled = !sending, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.AddPhotoAlternate, "Прикрепить фото", tint = if (sending) Muted else Orange)
+            }
             BasicTextField(
                 value = draft, onValueChange = onDraft,
                 modifier = Modifier.weight(1f).padding(vertical = 11.dp),
@@ -297,8 +321,8 @@ private fun ChatScreen(
                 }
             )
             IconButton(
-                onClick = onSend, enabled = draft.isNotBlank() && !sending,
-                modifier = Modifier.size(43.dp).clip(CircleShape).background(if (draft.isNotBlank() && !sending) Orange else Color(0xFF41434A))
+                onClick = onSend, enabled = (draft.isNotBlank() || imageAttached) && !sending,
+                modifier = Modifier.size(43.dp).clip(CircleShape).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF41434A))
             ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White) }
         }
     }
@@ -457,13 +481,19 @@ private fun VoiceScreen(
     val latestRecognized by rememberUpdatedState(onRecognized)
     val latestListening by rememberUpdatedState(onListeningChanged)
     val latestError by rememberUpdatedState(onListenError)
+    var active by remember { mutableStateOf(false) }
+    var speaking by remember { mutableStateOf(false) }
+    val latestActive by rememberUpdatedState(active)
+    val latestSending by rememberUpdatedState(sending)
     val recognizer = remember(context) {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
-    val tts = remember(context) { TextToSpeech(context) {} }
+    val tts = remember(context) { TextToSpeech(context) { status ->
+        if (status == TextToSpeech.SUCCESS) ttsLanguageReady(context)
+    } }
     val startListening = remember(recognizer) {
         {
-            if (recognizer != null) {
+            if (latestActive && !latestSending && recognizer != null) {
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
@@ -472,13 +502,15 @@ private fun VoiceScreen(
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 }
                 try { recognizer.startListening(intent); latestListening(true) }
-                catch (_: Exception) { latestError("Не удалось запустить микрофон. Нажми «Повторить».") }
-            } else latestError("На устройстве недоступно распознавание речи.")
+                catch (_: Exception) { latestError("Не удалось включить микрофон. Попробую ещё раз.") }
+            } else if (recognizer == null) latestError("На устройстве недоступно распознавание речи.")
         }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startListening() else latestError("Нужно разрешение на микрофон для голосового режима.")
+        if (granted) { active = true; latestError("") }
+        else latestError("Нужно разрешение на микрофон для голосового режима.")
     }
+
     DisposableEffect(recognizer) {
         recognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: android.os.Bundle?) { latestListening(true) }
@@ -488,14 +520,14 @@ private fun VoiceScreen(
             override fun onEndOfSpeech() { latestListening(false) }
             override fun onError(errorCode: Int) {
                 latestListening(false)
-                if (errorCode != SpeechRecognizer.ERROR_CLIENT) latestError(
-                    when (errorCode) {
-                        SpeechRecognizer.ERROR_NO_MATCH -> "Не расслышал. Скажи ещё раз."
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Я слушаю. Скажи что-нибудь."
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет разрешения на микрофон."
-                        else -> "Потерял звук. Нажми «Повторить»."
+                if (latestActive && !latestSending && errorCode != SpeechRecognizer.ERROR_CLIENT) {
+                    if (errorCode != SpeechRecognizer.ERROR_NO_MATCH && errorCode != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        latestError("Связь с микрофоном прервалась. Перезапускаю прослушивание…")
                     }
-                )
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if (latestActive && !latestSending) startListening()
+                    }, 650)
+                }
             }
             override fun onResults(results: android.os.Bundle?) {
                 latestListening(false)
@@ -504,48 +536,81 @@ private fun VoiceScreen(
                     latestRecognized(phrase)
                     latestError("")
                     latestSend(phrase)
-                } else latestError("Не разобрал фразу. Попробуй ещё раз.")
+                } else if (latestActive) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ startListening() }, 350)
+                }
             }
             override fun onPartialResults(partialResults: android.os.Bundle?) {}
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
         })
-        onDispose { recognizer?.destroy() }
+        onDispose { recognizer?.cancel(); recognizer?.destroy() }
     }
-    DisposableEffect(tts, recognizer) {
-        tts.language = Locale("ru", "RU")
-        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) {
-                if (utteranceId == "flamer_voice_reply") {
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                        if (recognizer != null) {
-                            try {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
-                                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                                }
-                                recognizer.startListening(intent)
-                                latestListening(true)
-                            } catch (_: Exception) { latestError("Нажми «Повторить», чтобы продолжить разговор.") }
-                        }
-                    }, 350)
+
+    LaunchedEffect(active, sending, reply) {
+        if (!active) {
+            recognizer?.cancel()
+            latestListening(false)
+            return@LaunchedEffect
+        }
+        if (sending) {
+            recognizer?.cancel()
+            latestListening(false)
+            return@LaunchedEffect
+        }
+        if (reply.isBlank()) {
+            kotlinx.coroutines.delay(250)
+            startListening()
+            return@LaunchedEffect
+        }
+
+        recognizer?.cancel()
+        latestListening(false)
+        speaking = true
+        try {
+            val audioFile = withContext(Dispatchers.IO) { requestEdgeVoice(context, reply) }
+            val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
+                ?: throw IllegalStateException("Не удалось открыть аудио")
+            try {
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                    player.setOnCompletionListener {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                    player.setOnErrorListener { _, _, _ ->
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Ошибка воспроизведения")))
+                        true
+                    }
+                    continuation.invokeOnCancellation { try { player.stop() } catch (_: Exception) {}; player.release() }
+                    player.start()
                 }
+            } finally { player.release(); audioFile.delete() }
+        } catch (e: Exception) {
+            latestError("Edge TTS недоступен: включаю системный голос.")
+            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                tts.language = Locale("ru", "RU")
+                tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                    override fun onError(utteranceId: String?) {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                })
+                tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_fallback")
             }
-            override fun onError(utteranceId: String?) {}
-        })
+        } finally {
+            speaking = false
+            if (active) {
+                kotlinx.coroutines.delay(350)
+                startListening()
+            }
+        }
+    }
+
+    DisposableEffect(tts) {
         onDispose { tts.stop(); tts.shutdown() }
     }
-    LaunchedEffect(Unit) {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            startListening()
-        } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-    }
-    LaunchedEffect(reply) {
-        if (reply.isNotBlank()) tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_reply")
-    }
+
     Column(
         modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -553,20 +618,22 @@ private fun VoiceScreen(
     ) {
         Text("FLAMER VOICE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
         Spacer(Modifier.height(8.dp))
-        Text("Просто говори. Я слушаю.", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(if (active) "Разговор без лишних нажатий" else "Голосовой разговор", color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(20.dp))
-        FlameBuddy(sending || listening, Modifier.size(230.dp), when {
+        FlameBuddy(sending || listening || speaking, Modifier.size(230.dp), when {
             sending -> "thinking"
+            speaking -> "talking"
             listening -> "listening"
-            reply.isNotBlank() -> "talking"
+            active -> "happy"
             else -> "calm"
         })
         Spacer(Modifier.height(16.dp))
         Text(when {
+            !active -> "Нажми «Начать разговор»"
             listening -> "Слушаю тебя…"
             sending -> "Думаю над ответом…"
-            reply.isNotBlank() -> "Отвечаю голосом"
-            else -> "Готов к разговору"
+            speaking -> "Отвечаю голосом"
+            else -> "Я рядом. Говори."
         }, color = if (listening) Orange else White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
@@ -585,20 +652,55 @@ private fun VoiceScreen(
             Text(error, color = Color(0xFFFF8A75), fontSize = 12.sp)
         }
         Spacer(Modifier.height(14.dp))
-        OutlinedButton(
+        Button(
             onClick = {
-                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startListening()
-                else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                if (active) {
+                    active = false
+                    recognizer?.cancel()
+                    tts.stop()
+                    latestListening(false)
+                } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    active = true
+                    latestError("")
+                } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             },
             enabled = !sending,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Orange)
+            colors = ButtonDefaults.buttonColors(containerColor = if (active) Color(0xFF3A3C43) else Orange)
         ) {
-            Icon(Icons.Default.Mic, null)
+            Icon(if (active) Icons.Default.MicOff else Icons.Default.Mic, null)
             Spacer(Modifier.width(8.dp))
-            Text("Повторить / продолжить")
+            Text(if (active) "Завершить разговор" else "Начать разговор")
         }
-        Text("Голосовой диалог без кнопки отправки", color = Muted, fontSize = 11.sp)
+        Text("После старта FLAMER сам слушает и отвечает", color = Muted, fontSize = 11.sp)
     }
+}
+
+private fun ttsLanguageReady(context: Context) {
+    // The fallback engine is configured when a reply needs to be spoken.
+}
+
+private suspend fun requestEdgeVoice(context: Context, text: String): File = withContext(Dispatchers.IO) {
+    val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
+    if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
+    val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 20000
+        readTimeout = 60000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+    }
+    try {
+        val body = JSONObject().put("text", text).toString()
+        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val status = connection.responseCode
+        if (status !in 200..299) {
+            val message = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            throw IllegalStateException("Сервер озвучки ответил: $status $message")
+        }
+        val bytes = connection.inputStream.use { it.readBytes() }
+        if (bytes.isEmpty()) throw IllegalStateException("Сервер вернул пустое аудио.")
+        File.createTempFile("flamer_voice_", ".mp3", context.cacheDir).also { it.writeBytes(bytes) }
+    } finally { connection.disconnect() }
 }
 
 @Composable
@@ -661,16 +763,26 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
     }
 }
 
-private suspend fun sendToFlamerCore(message: String): String = withContext(Dispatchers.IO) {
+private suspend fun sendToFlamerCore(message: String, context: Context, imageUri: Uri? = null): String = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/chat").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"; connectTimeout = 20000; readTimeout = 90000; doOutput = true
+        requestMethod = "POST"; connectTimeout = 20000; readTimeout = 120000; doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
     try {
-        val body = JSONObject().put("message", message).toString()
-        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val body = JSONObject().put("message", message)
+        if (imageUri != null) {
+            val mime = context.contentResolver.getType(imageUri) ?: "image/jpeg"
+            if (!mime.startsWith("image/")) throw IllegalArgumentException("Выбери файл изображения.")
+            val bytes = context.contentResolver.openInputStream(imageUri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("Не удалось открыть выбранное фото.")
+            if (bytes.isEmpty() || bytes.size > 7 * 1024 * 1024) throw IllegalArgumentException("Размер фото должен быть не больше 7 МБ.")
+            val supportedMime = if (mime == "image/jpg") "image/jpeg" else mime
+            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            body.put("image_data", "data:$supportedMime;base64,$encoded")
+        }
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
