@@ -400,8 +400,9 @@ private fun FlameBuddy(
                 rightHand = androidx.compose.ui.geometry.Offset(w * (0.70f + wave2 * 0.035f), h * (0.39f + wave * 0.025f))
             }
             "talking" -> {
-                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.43f + wave * 0.11f))
-                rightHand = androidx.compose.ui.geometry.Offset(w * 0.945f, h * (0.43f - wave * 0.11f))
+                // Explaining pose: one hand rests low while the other presents an idea.
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.70f)
+                rightHand = androidx.compose.ui.geometry.Offset(w * (0.91f + wave2 * 0.012f), h * (0.39f + wave * 0.018f))
             }
             else -> {
                 leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.73f + wave * 0.055f))
@@ -490,9 +491,7 @@ private fun VoiceScreen(
     val recognizer = remember(context) {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
-    val tts = remember(context) { TextToSpeech(context) { status ->
-        if (status == TextToSpeech.SUCCESS) ttsLanguageReady(context)
-    } }
+    val tts = remember(context) { TextToSpeech(context) {} }
     val startListening = remember(recognizer) {
         {
             if (latestActive && !latestSending && recognizer != null) {
@@ -555,6 +554,7 @@ private fun VoiceScreen(
             return@LaunchedEffect
         }
         if (sending) {
+            lastSpokenReply = ""
             recognizer?.cancel()
             latestListening(false)
             return@LaunchedEffect
@@ -588,7 +588,7 @@ private fun VoiceScreen(
                         if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Ошибка воспроизведения")))
                         true
                     }
-                    continuation.invokeOnCancellation { try { player.stop() } catch (_: Exception) {}; player.release() }
+                    continuation.invokeOnCancellation { try { player.stop() } catch (_: Exception) {} }
                     player.start()
                 }
             } finally { player.release(); audioFile.delete() }
@@ -669,6 +669,7 @@ private fun VoiceScreen(
                     tts.stop()
                     latestListening(false)
                 } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    lastSpokenReply = reply
                     active = true
                     latestError("")
                 } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
