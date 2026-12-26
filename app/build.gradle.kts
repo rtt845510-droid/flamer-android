@@ -12,9 +12,9 @@ android {
         applicationId = "com.flamer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         versionName = "0.3.0"
-        buildConfigField("String", "FLAMER_API_BASE_URL", "\\\"${providers.gradleProperty("flamerApiBaseUrl").orElse("").get()}\\\"")
+        buildConfigField("String", "FLAMER_API_BASE_URL", "\"${providers.gradleProperty("flamerApiBaseUrl").orElse("").get()}\"")
     }
 
     sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/flamerLogoRes"))
