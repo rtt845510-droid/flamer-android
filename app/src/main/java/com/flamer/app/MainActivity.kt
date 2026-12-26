@@ -20,6 +20,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -165,7 +166,7 @@ private fun FlamerApp(context: Context) {
                     if ((text.isNotEmpty() || imageToSend != null) && !sending) {
                         val id = active?.id ?: ""
                         if (id.isNotBlank()) {
-                            val userText = if (imageToSend != null) "📷 Изображение\\n$text" else text
+                            val userText = if (imageToSend != null) "📷 Изображение\n$text" else text
                             val old = active?.messages.orEmpty()
                             saveMessages(id, old + Msg(userText, true), if (old.isEmpty()) text.take(42) else null)
                             draft = ""; attachedImage = null; sending = true
@@ -193,7 +194,7 @@ private fun FlamerApp(context: Context) {
                     if (question.isNotBlank() && !voiceSending) {
                         voiceSending = true; voiceReply = ""; voiceError = ""
                         scope.launch {
-                            try { voiceReply = sendToFlamerCore(question) }
+                            try { voiceReply = sendToFlamerCore(question, context) }
                             catch (e: Exception) { voiceError = e.message ?: "Не удалось получить ответ" }
                             finally { voiceSending = false }
                         }
@@ -483,6 +484,7 @@ private fun VoiceScreen(
     val latestError by rememberUpdatedState(onListenError)
     var active by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf(false) }
+    var lastSpokenReply by remember { mutableStateOf("") }
     val latestActive by rememberUpdatedState(active)
     val latestSending by rememberUpdatedState(sending)
     val recognizer = remember(context) {
@@ -558,10 +560,17 @@ private fun VoiceScreen(
             return@LaunchedEffect
         }
         if (reply.isBlank()) {
+            lastSpokenReply = ""
             kotlinx.coroutines.delay(250)
             startListening()
             return@LaunchedEffect
         }
+        if (reply == lastSpokenReply) {
+            kotlinx.coroutines.delay(250)
+            startListening()
+            return@LaunchedEffect
+        }
+        lastSpokenReply = reply
 
         recognizer?.cancel()
         latestListening(false)
