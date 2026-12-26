@@ -308,6 +308,53 @@ private fun FlameBuddy(
             cubicTo(w * 0.43f, h * 0.25f, w * 0.48f, h * 0.25f, cx, h * (0.035f + sway * 0.018f))
             close()
         }
+        // Руки и ладони: поза зависит от эмоции, а движение — от фазы анимации.
+        val armWave = kotlin.math.sin(phase * 2f * Math.PI).toFloat()
+        val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.19f, h * 0.64f)
+        val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.81f, h * 0.64f)
+        val leftHand: androidx.compose.ui.geometry.Offset
+        val rightHand: androidx.compose.ui.geometry.Offset
+        when (mood) {
+            "happy", "excited" -> {
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.34f + armWave * 0.055f))
+                rightHand = androidx.compose.ui.geometry.Offset(w * 0.945f, h * (0.34f - armWave * 0.055f))
+            }
+            "listening" -> {
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * 0.57f)
+                rightHand = androidx.compose.ui.geometry.Offset(w * 0.91f, h * (0.25f + armWave * 0.025f))
+            }
+            "thinking" -> {
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.075f, h * 0.78f)
+                rightHand = androidx.compose.ui.geometry.Offset(w * 0.72f, h * 0.39f)
+            }
+            "error" -> {
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.06f, h * 0.78f)
+                rightHand = androidx.compose.ui.geometry.Offset(w * 0.94f, h * 0.78f)
+            }
+            else -> {
+                leftHand = androidx.compose.ui.geometry.Offset(w * 0.055f, h * (0.76f + armWave * 0.018f))
+                rightHand = androidx.compose.ui.geometry.Offset(w * 0.945f, h * (0.76f - armWave * 0.018f))
+            }
+        }
+        val armPaint = Brush.linearGradient(listOf(Color(0xFFFFD49A), Orange, Color(0xFFCF482D)))
+        val armStroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = w * 0.075f,
+            cap = StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+        val leftArm = Path().apply {
+            moveTo(leftShoulder.x, leftShoulder.y)
+            cubicTo(w * 0.11f, h * 0.66f, leftHand.x - w * 0.025f, leftHand.y + h * 0.07f, leftHand.x, leftHand.y)
+        }
+        val rightArm = Path().apply {
+            moveTo(rightShoulder.x, rightShoulder.y)
+            cubicTo(w * 0.89f, h * 0.66f, rightHand.x + w * 0.025f, rightHand.y + h * 0.07f, rightHand.x, rightHand.y)
+        }
+        drawPath(leftArm, armPaint, style = armStroke)
+        drawPath(rightArm, armPaint, style = armStroke)
+        drawCircle(Color(0xFFFFD49A), w * 0.058f, leftHand)
+        drawCircle(Color(0xFFFFD49A), w * 0.058f, rightHand)
+
         drawPath(
             body,
             Brush.verticalGradient(
