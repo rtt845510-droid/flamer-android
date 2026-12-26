@@ -185,7 +185,7 @@ private fun ChatScreen(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FlameBuddy(sending, Modifier.size(34.dp))
+            FlameBuddy(sending, Modifier.size(38.dp), if (sending) "thinking" else if (draft.isNotBlank()) "listening" else "calm")
             Spacer(Modifier.width(10.dp))
             Text("FLAMER", color = White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
             Spacer(Modifier.weight(1f))
@@ -196,7 +196,7 @@ private fun ChatScreen(
         if (messages.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FlameBuddy(false, Modifier.size(92.dp))
+                    FlameBuddy(false, Modifier.size(104.dp), "happy")
                     Text("Привет. Я FLAMER.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                     Text("О чём поговорим?", color = Muted, fontSize = 15.sp)
                 }
@@ -213,7 +213,7 @@ private fun ChatScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         if (!msg.user) {
-                            FlameBuddy(sending, Modifier.padding(top = 4.dp).size(27.dp))
+                            FlameBuddy(sending, Modifier.padding(top = 4.dp).size(29.dp), if (sending) "thinking" else "calm")
                             Spacer(Modifier.width(8.dp))
                         }
                         Surface(
@@ -227,7 +227,7 @@ private fun ChatScreen(
                 }
                 if (sending) {
                     item { Row(verticalAlignment = Alignment.CenterVertically) {
-                        FlameBuddy(true, Modifier.size(27.dp)); Spacer(Modifier.width(8.dp))
+                        FlameBuddy(true, Modifier.size(29.dp), "thinking"); Spacer(Modifier.width(8.dp))
                         Text("Думаю…", color = Muted, fontSize = 13.sp)
                     } }
                 }
@@ -258,29 +258,115 @@ private fun ChatScreen(
 }
 
 @Composable
-private fun FlameBuddy(thinking: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "flame")
-    val scale by transition.animateFloat(
-        0.96f, if (thinking) 1.08f else 1.02f,
-        infiniteRepeatable(tween(if (thinking) 430 else 1450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse"
+private fun FlameBuddy(
+    thinking: Boolean,
+    modifier: Modifier = Modifier,
+    mood: String = if (thinking) "thinking" else "calm"
+) {
+    val transition = rememberInfiniteTransition(label = "flamer_buddy")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (thinking) 900 else 2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "living_motion"
     )
-    Canvas(modifier.alpha(scale)) {
-        val w = size.width; val h = size.height
-        val p = Path().apply {
-            moveTo(w * .50f, h * .04f)
-            cubicTo(w * .59f, h * .24f, w * .88f, h * .28f, w * .84f, h * .62f)
-            cubicTo(w * .81f, h * .88f, w * .66f, h * .97f, w * .49f, h * .97f)
-            cubicTo(w * .23f, h * .97f, w * .10f, h * .78f, w * .15f, h * .54f)
-            cubicTo(w * .18f, h * .36f, w * .36f, h * .27f, w * .38f, h * .15f)
-            cubicTo(w * .43f, h * .26f, w * .48f, h * .27f, w * .50f, h * .04f)
+    val blink by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(90, delayMillis = 3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "blink"
+    )
+    val breathe = kotlin.math.sin(phase * 2f * Math.PI).toFloat()
+    val scale = 1f + breathe * if (thinking) 0.045f else 0.018f
+
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val sway = kotlin.math.sin(phase * 2f * Math.PI).toFloat()
+        val tilt = if (mood == "thinking") -0.035f else if (mood == "listening") 0.025f else 0f
+        val cx = w * (0.5f + tilt + sway * 0.018f)
+
+        // Мягкое свечение — огонёк не плоская наклейка, а светящийся персонаж.
+        drawCircle(
+            color = Color(0xFFFF7139).copy(alpha = if (thinking) 0.22f else 0.13f),
+            radius = w * (0.47f + breathe * 0.015f),
+            center = androidx.compose.ui.geometry.Offset(cx, h * 0.56f)
+        )
+
+        val body = Path().apply {
+            moveTo(cx, h * (0.035f + sway * 0.018f))
+            cubicTo(w * 0.62f, h * 0.20f, w * 0.91f, h * 0.29f, w * 0.84f, h * 0.63f)
+            cubicTo(w * 0.80f, h * 0.88f, w * 0.66f, h * 0.97f, cx, h * 0.96f)
+            cubicTo(w * 0.27f, h * 0.98f, w * 0.10f, h * 0.79f, w * 0.15f, h * 0.55f)
+            cubicTo(w * 0.18f, h * 0.37f, w * 0.35f, h * 0.29f, w * (0.38f - sway * 0.025f), h * 0.16f)
+            cubicTo(w * 0.43f, h * 0.25f, w * 0.48f, h * 0.25f, cx, h * (0.035f + sway * 0.018f))
             close()
         }
-        drawPath(p, Brush.verticalGradient(listOf(Color(0xFFFFC77D), Orange, Color(0xFFB93626))))
-        drawCircle(Color(0xFFFFE6C7), w * .055f, androidx.compose.ui.geometry.Offset(w * .39f, h * .57f))
-        drawCircle(Color(0xFFFFE6C7), w * .055f, androidx.compose.ui.geometry.Offset(w * .61f, h * .57f))
-        drawLine(Color(0xFFFFE6C7), androidx.compose.ui.geometry.Offset(w * .43f, h * .71f),
-            androidx.compose.ui.geometry.Offset(w * .57f, h * .71f), w * .035f)
+        drawPath(
+            body,
+            Brush.verticalGradient(
+                colors = listOf(Color(0xFFFFE0A6), Color(0xFFFF9A4D), Orange, Color(0xFFB93626))
+            )
+        )
+
+        // Внутреннее тёплое ядро.
+        drawOval(
+            color = Color(0xFFFFD49A).copy(alpha = 0.45f),
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.48f),
+            size = androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.39f)
+        )
+
+        val eyeY = h * if (mood == "thinking") 0.53f else 0.56f
+        val eyeW = w * 0.105f
+        val eyeH = h * 0.105f * blink
+        val eyeColor = Color(0xFF552B22)
+        val leftEye = androidx.compose.ui.geometry.Offset(w * 0.385f, eyeY)
+        val rightEye = androidx.compose.ui.geometry.Offset(w * 0.615f, eyeY)
+        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - eyeW / 2f, leftEye.y - eyeH / 2f),
+            androidx.compose.ui.geometry.Size(eyeW, eyeH.coerceAtLeast(h * 0.012f)))
+        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - eyeW / 2f, rightEye.y - eyeH / 2f),
+            androidx.compose.ui.geometry.Size(eyeW, eyeH.coerceAtLeast(h * 0.012f)))
+
+        val mouth = Path().apply {
+            val y = h * 0.715f
+            when (mood) {
+                "thinking" -> {
+                    moveTo(w * 0.45f, y)
+                    cubicTo(w * 0.49f, y - h * 0.025f, w * 0.53f, y - h * 0.025f, w * 0.57f, y)
+                }
+                "listening" -> {
+                    moveTo(w * 0.445f, y - h * 0.01f)
+                    cubicTo(w * 0.49f, y + h * 0.055f, w * 0.53f, y + h * 0.055f, w * 0.575f, y - h * 0.01f)
+                }
+                "happy" -> {
+                    moveTo(w * 0.42f, y - h * 0.015f)
+                    cubicTo(w * 0.47f, y + h * 0.09f, w * 0.55f, y + h * 0.09f, w * 0.59f, y - h * 0.015f)
+                }
+                else -> {
+                    moveTo(w * 0.445f, y)
+                    cubicTo(w * 0.48f, y + h * 0.045f, w * 0.52f, y + h * 0.045f, w * 0.555f, y)
+                }
+            }
+        }
+        drawPath(
+            mouth,
+            color = eyeColor,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.035f, cap = StrokeCap.Round)
+        )
+
+        // Маленький блик делает взгляд менее похожим на две нарисованные точки.
+        if (blink > 0.5f) {
+            drawCircle(Color.White.copy(alpha = 0.8f), w * 0.018f,
+                androidx.compose.ui.geometry.Offset(leftEye.x - w * 0.018f, leftEye.y - h * 0.018f))
+            drawCircle(Color.White.copy(alpha = 0.8f), w * 0.018f,
+                androidx.compose.ui.geometry.Offset(rightEye.x - w * 0.018f, rightEye.y - h * 0.018f))
+        }
     }
 }
 
