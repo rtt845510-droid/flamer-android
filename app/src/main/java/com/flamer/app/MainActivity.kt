@@ -21,6 +21,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -592,6 +593,8 @@ private fun VoiceScreen(
                     player.start()
                 }
             } finally { player.release(); audioFile.delete() }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             latestError("Edge TTS недоступен: включаю системный голос.")
             kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
@@ -609,7 +612,7 @@ private fun VoiceScreen(
             }
         } finally {
             speaking = false
-            if (active) {
+            if (latestActive) {
                 kotlinx.coroutines.delay(350)
                 startListening()
             }
@@ -784,7 +787,7 @@ private suspend fun sendToFlamerCore(message: String, context: Context, imageUri
         val body = JSONObject().put("message", message)
         if (imageUri != null) {
             val mime = context.contentResolver.getType(imageUri) ?: "image/jpeg"
-            if (!mime.startsWith("image/")) throw IllegalArgumentException("Выбери файл изображения.")
+            if (mime !in setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")) throw IllegalArgumentException("Поддерживаются фото JPEG, PNG, WebP и GIF.")
             val bytes = context.contentResolver.openInputStream(imageUri)?.use { it.readBytes() }
                 ?: throw IllegalStateException("Не удалось открыть выбранное фото.")
             if (bytes.isEmpty() || bytes.size > 7 * 1024 * 1024) throw IllegalArgumentException("Размер фото должен быть не больше 7 МБ.")
