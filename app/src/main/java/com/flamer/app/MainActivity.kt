@@ -410,7 +410,7 @@ private fun FlameBuddy(
             for (i in -1..1) {
                 val dx = w * i * 0.025f
                 drawLine(Color(0xFFFFD49A), androidx.compose.ui.geometry.Offset(leftHand.x + dx, leftHand.y - h * 0.025f), androidx.compose.ui.geometry.Offset(leftHand.x + dx * 1.25f, leftHand.y - h * 0.085f), strokeWidth = w * 0.018f, cap = StrokeCap.Round)
-                drawLine(Color(0xFFFFD49A), androidx.compose.ui.geometry.Offset(rightHand.x + dx, rightHand.y - h * 0.025f), androidx.compose.ui.Offset(rightHand.x + dx * 1.25f, rightHand.y - h * 0.085f), strokeWidth = w * 0.018f, cap = StrokeCap.Round)
+                drawLine(Color(0xFFFFD49A), androidx.compose.ui.geometry.Offset(rightHand.x + dx, rightHand.y - h * 0.025f), androidx.compose.ui.geometry.Offset(rightHand.x + dx * 1.25f, rightHand.y - h * 0.085f), strokeWidth = w * 0.018f, cap = StrokeCap.Round)
             }
         }
         drawCircle(Color.White.copy(alpha = 0.30f), w * 0.023f, androidx.compose.ui.geometry.Offset(leftHand.x - w * 0.015f, leftHand.y - h * 0.015f))
