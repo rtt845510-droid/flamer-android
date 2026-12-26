@@ -143,31 +143,32 @@ private fun BrandHeader() {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Brush.linearGradient(listOf(Orange, Color(0xFFB83E25)))),
+                    .size(46.dp)
+                    .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = Orange.copy(alpha = 0.22f), spotColor = Orange.copy(alpha = 0.25f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFFFFA06F), Color(0xFFFF6238), Color(0xFFB93626)))),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(25.dp))
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(27.dp))
             }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("FLAMER", color = White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.2.sp)
-                Text("YOUR AI COMPANION", color = Muted, fontSize = 9.sp, letterSpacing = 1.7.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("FLAMER", color = White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 2.5.sp)
+                Text("INTELLIGENCE, WITH CHARACTER", color = Muted, fontSize = 8.sp, letterSpacing = 1.15.sp)
             }
         }
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(SurfaceRaised)
-                .border(1.dp, Color.White.copy(alpha = 0.06f), CircleShape)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .background(Color(0xFF18221F))
+                .border(1.dp, Green.copy(alpha = 0.18f), CircleShape)
+                .padding(horizontal = 11.dp, vertical = 8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Box(Modifier.size(6.dp).background(Green, CircleShape))
-                Text("MVP", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text("MVP  ·  0.1", color = Color(0xFFB8D9C9), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -295,14 +296,21 @@ private fun QuickAction(title: String, subtitle: String, icon: androidx.compose.
     Card(
         modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(19.dp),
-        colors = CardDefaults.cardColors(containerColor = Surface)
+        colors = CardDefaults.cardColors(containerColor = Surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF38231E)), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF553025), Color(0xFF30201D)))), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = OrangeLight, modifier = Modifier.size(18.dp))
             }
-            Text(title, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
