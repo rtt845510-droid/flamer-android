@@ -1,465 +1,364 @@
 package com.flamer.app
 
+import android.content.Context
 import android.os.Bundle
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Background = Color(0xFF0B0C0F)
-private val Surface = Color(0xFF15171C)
-private val SurfaceRaised = Color(0xFF1C1F25)
+private val Bg = Color(0xFF101114)
+private val Panel = Color(0xFF1B1D22)
+private val Raised = Color(0xFF25282E)
 private val Orange = Color(0xFFFF7139)
-private val OrangeLight = Color(0xFFFFA06F)
-private val White = Color(0xFFF5F5F6)
-private val Muted = Color(0xFF9296A1)
-private val Green = Color(0xFF65D6A0)
+private val White = Color(0xFFF4F4F5)
+private val Muted = Color(0xFF969AA4)
+private const val PREFS = "flamer_chats"
+private const val DATA = "sessions"
+
+data class Msg(val text: String, val user: Boolean)
+data class Session(val id: String, val title: String, val updated: Long, val messages: List<Msg>)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
-                background = Background,
-                surface = Surface,
-                primary = Orange,
-                secondary = OrangeLight,
-                onBackground = White,
-                onSurface = White
-            )) {
-                FlamerApp()
-            }
+                background = Bg, surface = Panel, primary = Orange,
+                onBackground = White, onSurface = White
+            )) { FlamerApp(applicationContext) }
         }
     }
 }
 
+private fun readChats(context: Context): List<Session> = try {
+    val array = JSONArray(context.getSharedPreferences(PREFS, 0).getString(DATA, "[]"))
+    (0 until array.length()).map { i ->
+        val item = array.getJSONObject(i)
+        val arr = item.optJSONArray("messages") ?: JSONArray()
+        val msgs = (0 until arr.length()).map { j ->
+            val m = arr.getJSONObject(j); Msg(m.optString("text"), m.optBoolean("user"))
+        }
+        Session(item.optString("id"), item.optString("title"), item.optLong("updated"), msgs)
+    }.sortedByDescending { it.updated }
+} catch (_: Exception) { emptyList() }
+
+private fun writeChats(context: Context, chats: List<Session>) {
+    val array = JSONArray()
+    chats.forEach { chat ->
+        val msgs = JSONArray()
+        chat.messages.forEach { msgs.put(JSONObject().put("text", it.text).put("user", it.user)) }
+        array.put(JSONObject().put("id", chat.id).put("title", chat.title).put("updated", chat.updated).put("messages", msgs))
+    }
+    context.getSharedPreferences(PREFS, 0).edit().putString(DATA, array.toString()).apply()
+}
+
 @Composable
-private fun FlamerApp() {
-    var selectedTab by remember { mutableIntStateOf(0) }
+private fun FlamerApp(context: Context) {
+    val chats = remember { mutableStateListOf<Session>().apply { addAll(readChats(context)) } }
+    var activeId by remember { mutableStateOf(chats.firstOrNull()?.id ?: "") }
+    var tab by remember { mutableIntStateOf(0) }
+    var draft by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val active = chats.firstOrNull { it.id == activeId }
+
+    fun persist() = writeChats(context, chats.toList())
+    fun createChat() {
+        val id = UUID.randomUUID().toString()
+        chats.add(0, Session(id, "Новый чат", System.currentTimeMillis(), emptyList()))
+        activeId = id; tab = 0; persist()
+    }
+    fun saveMessages(id: String, messages: List<Msg>, title: String? = null) {
+        val index = chats.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            val old = chats[index]
+            chats[index] = old.copy(title = title ?: old.title, updated = System.currentTimeMillis(), messages = messages)
+            val sorted = chats.sortedByDescending { it.updated }
+            chats.clear(); chats.addAll(sorted); persist()
+        }
+    }
+
+    LaunchedEffect(Unit) { if (chats.isEmpty()) createChat() }
+
     Scaffold(
-        containerColor = Background,
+        containerColor = Bg,
         bottomBar = {
-            NavigationBar(
-                containerColor = Color(0xFF111318),
-                contentColor = Muted,
-                modifier = Modifier.navigationBarsPadding()
-            ) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Чат") },
-                    label = { Text("Чат", fontSize = 11.sp) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.FolderOpen, contentDescription = "Проекты") },
-                    label = { Text("Проекты", fontSize = 11.sp) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.Tune, contentDescription = "Настройки") },
-                    label = { Text("Настройки", fontSize = 11.sp) }
-                )
+            NavigationBar(containerColor = Color(0xFF15171B)) {
+                NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Default.ChatBubbleOutline, null) }, label = { Text("Чат") })
+                NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Default.History, null) }, label = { Text("История") })
+                NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
             }
         }
     ) { padding ->
-        when (selectedTab) {
-            0 -> ChatScreen(Modifier.padding(padding))
-            1 -> ProjectsScreen(Modifier.padding(padding))
-            else -> SettingsScreen(Modifier.padding(padding))
-        }
-    }
-}
-
-@Composable
-private fun BrandHeader() {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = Orange.copy(alpha = 0.22f), spotColor = Orange.copy(alpha = 0.25f))
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFFFFA06F), Color(0xFFFF6238), Color(0xFFB93626)))),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Bolt, contentDescription = null, tint = Color.White, modifier = Modifier.size(27.dp))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("FLAMER", color = White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 2.5.sp)
-                Text("INTELLIGENCE, WITH CHARACTER", color = Muted, fontSize = 8.sp, letterSpacing = 1.15.sp)
-            }
-        }
-        Box(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color(0xFF18221F))
-                .border(1.dp, Green.copy(alpha = 0.18f), CircleShape)
-                .padding(horizontal = 11.dp, vertical = 8.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(6.dp).background(Green, CircleShape))
-                Text("MVP  ·  0.1", color = Color(0xFFB8D9C9), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatScreen(modifier: Modifier = Modifier) {
-    var message by remember { mutableStateOf("") }
-    val messages = remember { mutableStateListOf("Привет! Я FLAMER. Мой AI Core подключается — скоро мы сможем полноценно общаться.") }
-    val scope = rememberCoroutineScope()
-    var isSending by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 15.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        BrandHeader()
-
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("ТВОЁ ПРОСТРАНСТВО", color = OrangeLight, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Text("Привет. Рад тебя видеть.", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-            Text("О чём сегодня подумаем вместе?", color = Muted, fontSize = 14.sp)
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(25.dp),
-            colors = CardDefaults.cardColors(containerColor = Surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Brush.linearGradient(listOf(Color(0xFF30201D), Color(0xFF1B191B), Surface)))
-                    .padding(19.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.SmartToy, contentDescription = null, tint = OrangeLight, modifier = Modifier.size(18.dp))
-                        Text("FLAMER CORE", color = OrangeLight, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                    }
-                    Text("Больше, чем\nпросто чат.", color = White, fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
-                    Text("Твой будущий компаньон для идей, проектов и повседневных задач.", color = Color(0xFFC2B9B5), fontSize = 13.sp, lineHeight = 19.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(Modifier.size(7.dp).background(Green, CircleShape))
-                        Text("Интерфейс работает · AI Core в разработке", color = Color(0xFFB9C9C0), fontSize = 10.sp)
-                    }
-                }
-            }
-        }
-
-        Text("БЫСТРЫЙ СТАРТ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickAction("Обсудить идею", "Мозговой штурм", Icons.AutoMirrored.Filled.Chat, Modifier.weight(1f)) {
-                message = "Помоги мне развить новую идею"
-            }
-            QuickAction("Мой проект", "Продолжить работу", Icons.Default.FolderOpen, Modifier.weight(1f)) {
-                message = "Давай продолжим мой проект"
-            }
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("ПОСЛЕДНИЙ ДИАЛОГ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-            Icon(Icons.Default.MoreHoriz, contentDescription = "Ещё", tint = Muted)
-        }
-
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            items(messages) { item ->
-                Row(horizontalArrangement = Arrangement.Start, verticalAlignment = Alignment.Top) {
-                    Box(
-                        Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF38231E)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, tint = Orange, modifier = Modifier.size(17.dp))
-                    }
-                    Spacer(Modifier.width(9.dp))
-                    Card(
-                        shape = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 18.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceRaised)
-                    ) {
-                        Text(item, color = Color(0xFFE2E3E7), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(14.dp))
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(25.dp)).clip(RoundedCornerShape(25.dp)).background(SurfaceRaised).padding(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            OutlinedTextField(
-                value = message,
-                onValueChange = { message = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text(if (isSending) "FLAMER думает…" else "Написать FLAMER…", color = Muted, fontSize = 13.sp) },
-                maxLines = 3,
-                shape = RoundedCornerShape(20.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedTextColor = White,
-                    unfocusedTextColor = White,
-                    cursorColor = Orange
-                )
-            )
-            IconButton(
-                enabled = !isSending,
-                onClick = {
-                    val userMessage = message.trim()
-                    if (userMessage.isNotEmpty() && !isSending) {
-                        messages.add("Ты: $userMessage")
-                        message = ""
-                        isSending = true
-                        scope.launch {
-                            try {
-                                val reply = sendToFlamerCore(userMessage)
-                                messages.add("FLAMER: $reply")
-                            } catch (error: Exception) {
-                                messages.add("FLAMER: Не удалось получить ответ. ${error.message ?: "Проверь подключение к серверу."}")
-                            } finally {
-                                isSending = false
+        when (tab) {
+            0 -> ChatScreen(
+                Modifier.padding(padding), active, draft, { draft = it }, sending,
+                { createChat() },
+                {
+                    val text = draft.trim()
+                    if (text.isNotEmpty() && !sending) {
+                        val id = active?.id ?: ""
+                        if (id.isNotBlank()) {
+                            val old = active?.messages.orEmpty()
+                            saveMessages(id, old + Msg(text, true), if (old.isEmpty()) text.take(42) else null)
+                            draft = ""; sending = true
+                            scope.launch {
+                                try {
+                                    val answer = sendToFlamerCore(text)
+                                    val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
+                                    saveMessages(id, current + Msg(answer, false))
+                                } catch (e: Exception) {
+                                    val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
+                                    saveMessages(id, current + Msg("Не удалось получить ответ: " + (e.message ?: "проверь подключение"), false))
+                                } finally { sending = false }
                             }
                         }
                     }
-                },
-                modifier = Modifier.size(46.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Orange, Color(0xFFE34D2E))))
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Отправить", tint = Color.White)
-            }
+                }
+            )
+            1 -> HistoryScreen(Modifier.padding(padding), chats, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
+            else -> SettingsScreen(Modifier.padding(padding))
         }
+    }
+
+    deleting?.let { id ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Удалить диалог?") },
+            text = { Text("Переписка будет удалена с этого устройства.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    chats.removeAll { it.id == id }; persist()
+                    if (activeId == id) activeId = chats.firstOrNull()?.id ?: ""
+                    deleting = null
+                }) { Text("Удалить", color = Orange) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Отмена") } }
+        )
     }
 }
 
 @Composable
-private fun QuickAction(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Card(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(19.dp),
-        colors = CardDefaults.cardColors(containerColor = Surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
+private fun ChatScreen(
+    modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
+    sending: Boolean, onNew: () -> Unit, onSend: () -> Unit
+) {
+    Column(modifier.fillMaxSize().imePadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF553025), Color(0xFF30201D)))), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = OrangeLight, modifier = Modifier.size(18.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, color = Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            FlameBuddy(sending, Modifier.size(34.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("FLAMER", color = White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onNew) { Icon(Icons.Default.Add, "Новый чат", tint = White) }
         }
-    }
-}
 
-@Composable
-private fun ProjectsScreen(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        BrandHeader()
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("РАБОЧЕЕ ПРОСТРАНСТВО", color = OrangeLight, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-            Text("Твои проекты", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Text("Идеи, задачи и файлы — в одном месте.", color = Muted, fontSize = 13.sp)
-        }
-        Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = Surface)
-        ) {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF38231E)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Memory, contentDescription = null, tint = OrangeLight)
+        val messages = chat?.messages.orEmpty()
+        if (messages.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlameBuddy(false, Modifier.size(92.dp))
+                    Text("Привет. Я FLAMER.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("О чём поговорим?", color = Muted, fontSize = 15.sp)
+                }
+            }
+        } else {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(15.dp)
+            ) {
+                items(messages) { msg ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (msg.user) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        if (!msg.user) {
+                            FlameBuddy(sending, Modifier.padding(top = 4.dp).size(27.dp))
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Surface(
+                            color = if (msg.user) Color(0xFF303238) else Bg,
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Text(msg.text, color = White, fontSize = 15.sp, lineHeight = 22.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
+                        }
                     }
-                    Text("В РАЗРАБОТКЕ", color = OrangeLight, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 }
-                Text("Мои пространства", color = White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("Здесь будут жить твои проекты, отдельные рабочие экраны и инструменты FLAMER.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-                Button(
-                    onClick = {},
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30201D), contentColor = OrangeLight),
-                    shape = RoundedCornerShape(13.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text("Создать пространство")
+                if (sending) {
+                    item { Row(verticalAlignment = Alignment.CenterVertically) {
+                        FlameBuddy(true, Modifier.size(27.dp)); Spacer(Modifier.width(8.dp))
+                        Text("Думаю…", color = Muted, fontSize = 13.sp)
+                    } }
                 }
             }
         }
-        Text("ЧТО ПОЯВИТСЯ ДАЛЬШЕ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
-        FeatureRow(Icons.Default.FolderOpen, "Файлы и документы", "Хранение материалов проекта")
-        FeatureRow(Icons.Default.SmartToy, "Рабочие AI-агенты", "Помощники для отдельных задач")
-        FeatureRow(Icons.Default.Bolt, "Быстрые действия", "Запуск повторяющихся процессов")
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)
+                .clip(RoundedCornerShape(26.dp)).background(Raised).padding(start = 17.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BasicTextField(
+                value = draft, onValueChange = onDraft,
+                modifier = Modifier.weight(1f).padding(vertical = 11.dp),
+                textStyle = TextStyle(color = White, fontSize = 15.sp),
+                cursorBrush = Brush.verticalGradient(listOf(Orange, Color(0xFFFFB17F))),
+                maxLines = 5,
+                decorationBox = { inner ->
+                    Box { if (draft.isEmpty()) Text("Сообщение для FLAMER", color = Muted, fontSize = 15.sp); inner() }
+                }
+            )
+            IconButton(
+                onClick = onSend, enabled = draft.isNotBlank() && !sending,
+                modifier = Modifier.size(43.dp).clip(CircleShape).background(if (draft.isNotBlank() && !sending) Orange else Color(0xFF41434A))
+            ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White) }
+        }
     }
 }
 
 @Composable
-private fun FeatureRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Surface).padding(15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(13.dp)
-    ) {
-        Box(Modifier.size(39.dp).clip(RoundedCornerShape(12.dp)).background(SurfaceRaised), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = OrangeLight, modifier = Modifier.size(19.dp))
+private fun FlameBuddy(thinking: Boolean, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "flame")
+    val scale by transition.animateFloat(
+        0.96f, if (thinking) 1.08f else 1.02f,
+        infiniteRepeatable(tween(if (thinking) 430 else 1450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulse"
+    )
+    Canvas(modifier.alpha(scale)) {
+        val w = size.width; val h = size.height
+        val p = Path().apply {
+            moveTo(w * .50f, h * .04f)
+            cubicTo(w * .59f, h * .24f, w * .88f, h * .28f, w * .84f, h * .62f)
+            cubicTo(w * .81f, h * .88f, w * .66f, h * .97f, w * .49f, h * .97f)
+            cubicTo(w * .23f, h * .97f, w * .10f, h * .78f, w * .15f, h * .54f)
+            cubicTo(w * .18f, h * .36f, w * .36f, h * .27f, w * .38f, h * .15f)
+            cubicTo(w * .43f, h * .26f, w * .48f, h * .27f, w * .50f, h * .04f)
+            close()
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = Muted, fontSize = 11.sp)
+        drawPath(p, Brush.verticalGradient(listOf(Color(0xFFFFC77D), Orange, Color(0xFFB93626))))
+        drawCircle(Color(0xFFFFE6C7), w * .055f, androidx.compose.ui.geometry.Offset(w * .39f, h * .57f))
+        drawCircle(Color(0xFFFFE6C7), w * .055f, androidx.compose.ui.geometry.Offset(w * .61f, h * .57f))
+        drawLine(Color(0xFFFFE6C7), androidx.compose.ui.geometry.Offset(w * .43f, h * .71f),
+            androidx.compose.ui.geometry.Offset(w * .57f, h * .71f), w * .035f)
+    }
+}
+
+@Composable
+private fun HistoryScreen(
+    modifier: Modifier, chats: List<Session>, onOpen: (String) -> Unit,
+    onDelete: (String) -> Unit, onNew: () -> Unit
+) {
+    Column(modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("История", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onNew) { Icon(Icons.Default.Add, "Новый чат", tint = Orange) }
         }
-        Icon(Icons.Default.ArrowForward, contentDescription = null, tint = Muted, modifier = Modifier.size(16.dp))
+        if (chats.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Здесь появятся твои диалоги", color = Muted)
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(chats, key = { it.id }) { chat ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel)
+                            .clickable { onOpen(chat.id) }.padding(start = 15.dp, end = 5.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(chat.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(chat.messages.size.toString() + " сообщений", color = Muted, fontSize = 11.sp)
+                        }
+                        IconButton(onClick = { onDelete(chat.id) }) {
+                            Icon(Icons.Default.DeleteOutline, "Удалить", tint = Muted)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun SettingsScreen(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        BrandHeader()
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("ПЕРСОНАЛИЗАЦИЯ", color = OrangeLight, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-            Text("Настройки", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Text("Настрой FLAMER под себя.", color = Muted, fontSize = 13.sp)
-        }
-        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Surface)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("О ПРИЛОЖЕНИИ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                Text("FLAMER", color = White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-                Text("Версия 0.1.0 · Android MVP", color = Muted, fontSize = 12.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(7.dp).background(Green, CircleShape))
-                    Text("Интерфейс активен", color = Green, fontSize = 12.sp)
-                }
-                Text("AI Core ещё не подключён. Память, голос, автономные агенты и интеграции будут добавляться отдельными этапами.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Настройки", color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("FLAMER AI CORE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Модель подключена через Groq", color = White, fontSize = 15.sp)
+                Text("flamer-ai-core.onrender.com", color = Muted, fontSize = 12.sp)
             }
         }
-        FeatureRow(Icons.Default.Tune, "Внешний вид", "Тема и оформление — скоро")
-        FeatureRow(Icons.Default.Memory, "AI Core", "Состояние подключения")
-        FeatureRow(Icons.Default.Settings, "О приложении", "Версия и информация")
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("ИСТОРИЯ ДИАЛОГОВ", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Переписки сохраняются локально на этом устройстве.", color = White, fontSize = 14.sp)
+                Text("Синхронизации между устройствами пока нет.", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Text("FLAMER · 0.4.0", color = Muted, fontSize = 12.sp)
     }
 }
 
-
 private suspend fun sendToFlamerCore(message: String): String = withContext(Dispatchers.IO) {
-    val baseUrl = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
-    if (baseUrl.isBlank()) {
-        throw IllegalStateException("Адрес AI Core ещё не задан. Сначала нужно развернуть сервер.")
-    }
-
-    val connection = (URL("$baseUrl/v1/chat").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 15000
-        readTimeout = 90000
-        doOutput = true
+    val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
+    if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
+    val connection = (URL("$base/v1/chat").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"; connectTimeout = 20000; readTimeout = 90000; doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
-
     try {
-        val payload = JSONObject().put("message", message).toString()
-        connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+        val body = JSONObject().put("message", message).toString()
+        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        val response = if (responseText.isNotBlank()) JSONObject(responseText) else JSONObject()
-
-        if (status !in 200..299) {
-            val detail = response.optString("detail").ifBlank { "Ошибка сервера ($status)." }
-            throw IllegalStateException(detail)
-        }
-
-        response.optString("reply").ifBlank {
-            throw IllegalStateException("Сервер вернул пустой ответ.")
-        }
-    } finally {
-        connection.disconnect()
-    }
+        val json = if (responseText.isNotBlank()) JSONObject(responseText) else JSONObject()
+        if (status !in 200..299) throw IllegalStateException(json.optString("detail").ifBlank { "Ошибка сервера ($status)." })
+        json.optString("reply").ifBlank { throw IllegalStateException("Сервер вернул пустой ответ.") }
+    } finally { connection.disconnect() }
 }
