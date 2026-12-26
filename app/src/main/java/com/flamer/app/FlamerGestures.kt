@@ -1,9 +1,9 @@
 
 package com.flamer.app
 
-private data class GesturePose(val lx: Float, val ly: Float, val rx: Float, val ry: Float)
+internal data class GesturePose(val lx: Float, val ly: Float, val rx: Float, val ry: Float)
 
-private val GESTURE_POSES = mapOf(
+internal val GESTURE_POSES = mapOf(
     "idle" to GesturePose(.08f,.73f,.92f,.73f),
     "greeting" to GesturePose(.035f,.31f,.91f,.69f),
     "wave" to GesturePose(.045f,.27f,.92f,.72f),
@@ -96,7 +96,7 @@ private val GESTURE_RULES = listOf(
     "calm" to listOf("спокойно", "без паники", "не торопись", "по порядку")
 )
 
-private fun gestureForText(raw: String): String {
+internal fun gestureForText(raw: String): String {
     val text = raw.lowercase()
     return GESTURE_RULES.firstOrNull { (_, keys) -> keys.any { text.contains(it) } }?.first
         ?: when {
