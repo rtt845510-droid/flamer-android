@@ -1,6 +1,12 @@
 package com.flamer.app
 
 import android.os.Bundle
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -57,6 +63,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,7 +184,9 @@ private fun BrandHeader() {
 @Composable
 private fun ChatScreen(modifier: Modifier = Modifier) {
     var message by remember { mutableStateOf("") }
-    val messages = remember { mutableStateListOf("Привет! Я FLAMER. Сейчас мы собираем мою основу — скоро здесь появится полноценный интеллект, память и инструменты.") }
+    val messages = remember { mutableStateListOf("Привет! Я FLAMER. Мой AI Core подключается — скоро мы сможем полноценно общаться.") }
+    val scope = rememberCoroutineScope()
+    var isSending by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 15.dp),
@@ -265,7 +274,7 @@ private fun ChatScreen(modifier: Modifier = Modifier) {
                 value = message,
                 onValueChange = { message = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Написать FLAMER…", color = Muted, fontSize = 13.sp) },
+                placeholder = { Text(if (isSending) "FLAMER думает…" else "Написать FLAMER…", color = Muted, fontSize = 13.sp) },
                 maxLines = 3,
                 shape = RoundedCornerShape(20.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -277,10 +286,23 @@ private fun ChatScreen(modifier: Modifier = Modifier) {
                 )
             )
             IconButton(
+                enabled = !isSending,
                 onClick = {
-                    if (message.isNotBlank()) {
-                        messages.add("Ты: $message")
+                    val userMessage = message.trim()
+                    if (userMessage.isNotEmpty() && !isSending) {
+                        messages.add("Ты: $userMessage")
                         message = ""
+                        isSending = true
+                        scope.launch {
+                            try {
+                                val reply = sendToFlamerCore(userMessage)
+                                messages.add("FLAMER: $reply")
+                            } catch (error: Exception) {
+                                messages.add("FLAMER: Не удалось получить ответ. ${error.message ?: "Проверь подключение к серверу."}")
+                            } finally {
+                                isSending = false
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.size(46.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Orange, Color(0xFFE34D2E))))
@@ -403,5 +425,41 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         FeatureRow(Icons.Default.Tune, "Внешний вид", "Тема и оформление — скоро")
         FeatureRow(Icons.Default.Memory, "AI Core", "Состояние подключения")
         FeatureRow(Icons.Default.Settings, "О приложении", "Версия и информация")
+    }
+}
+
+
+private suspend fun sendToFlamerCore(message: String): String = withContext(Dispatchers.IO) {
+    val baseUrl = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
+    if (baseUrl.isBlank()) {
+        throw IllegalStateException("Адрес AI Core ещё не задан. Сначала нужно развернуть сервер.")
+    }
+
+    val connection = (URL("$baseUrl/v1/chat").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 15000
+        readTimeout = 90000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+    }
+
+    try {
+        val payload = JSONObject().put("message", message).toString()
+        connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        val response = if (responseText.isNotBlank()) JSONObject(responseText) else JSONObject()
+
+        if (status !in 200..299) {
+            val detail = response.optString("detail").ifBlank { "Ошибка сервера ($status)." }
+            throw IllegalStateException(detail)
+        }
+
+        response.optString("reply").ifBlank {
+            throw IllegalStateException("Сервер вернул пустой ответ.")
+        }
+    } finally {
+        connection.disconnect()
     }
 }
