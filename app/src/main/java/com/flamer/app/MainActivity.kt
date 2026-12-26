@@ -772,7 +772,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                 Text("Синхронизации между устройствами пока нет.", color = Muted, fontSize = 12.sp)
             }
         }
-        Text("FLAMER · 0.5.0", color = Muted, fontSize = 12.sp)
+        Text("FLAMER · 0.6.0", color = Muted, fontSize = 12.sp)
     }
 }
 
