@@ -6,8 +6,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 APP_NAME = "FLAMER AI Core"
-DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
-MODEL = os.getenv("FLAMER_MODEL", "deepseek-flash")
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+MODEL = os.getenv("FLAMER_MODEL", "openai/gpt-oss-120b")
 
 SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компаньон пользователя.
 Общайся на русском, если пользователь не попросил другой язык.
@@ -28,10 +28,10 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     reply: str
     model: str
-    provider: Literal["deepseek"] = "deepseek"
+    provider: Literal["groq"] = "groq"
 
 
-app = FastAPI(title=APP_NAME, version="0.1.0")
+app = FastAPI(title=APP_NAME, version="0.2.0")
 
 
 @app.get("/health")
@@ -39,19 +39,19 @@ async def health():
     return {
         "status": "ok",
         "service": APP_NAME,
-        "provider": "deepseek",
+        "provider": "groq",
         "model": MODEL,
-        "configured": bool(os.getenv("DEEPSEEK_API_KEY")),
+        "configured": bool(os.getenv("GROQ_API_KEY")),
     }
 
 
 @app.post("/v1/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
-    api_key = os.getenv("DEEPSEEK_API_KEY")
+    api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="AI Core не настроен: на сервере отсутствует DEEPSEEK_API_KEY.",
+            detail="AI Core не настроен: на сервере отсутствует GROQ_API_KEY.",
         )
 
     payload = {
@@ -61,14 +61,13 @@ async def chat(request: ChatRequest):
             {"role": "user", "content": request.message.strip()},
         ],
         "stream": False,
-        "thinking": {"type": "disabled"},
-        "max_tokens": 2048,
+        "max_completion_tokens": 2048,
     }
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
             response = await client.post(
-                DEEPSEEK_URL,
+                GROQ_URL,
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
@@ -78,25 +77,27 @@ async def chat(request: ChatRequest):
             response.raise_for_status()
             data = response.json()
     except httpx.TimeoutException:
-        raise HTTPException(status_code=504, detail="DeepSeek не ответил вовремя. Попробуй ещё раз.")
+        raise HTTPException(status_code=504, detail="Groq не ответил вовремя. Попробуй ещё раз.")
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status in (401, 403):
-            detail = "DeepSeek отклонил API-ключ. Проверь ключ в настройках сервера."
+            detail = "Groq отклонил API-ключ. Проверь GROQ_API_KEY в настройках Render."
         elif status == 429:
-            detail = "Лимит запросов или баланс DeepSeek исчерпан. Проверь аккаунт API."
+            detail = "Достигнут бесплатный лимит Groq. Подожди сброса лимита и попробуй снова."
+        elif status == 400:
+            detail = "Groq отклонил параметры запроса или идентификатор модели. Проверь FLAMER_MODEL."
         else:
-            detail = f"Ошибка DeepSeek API ({status}). Попробуй позже."
+            detail = f"Ошибка Groq API ({status}). Попробуй позже."
         raise HTTPException(status_code=502, detail=detail)
     except httpx.RequestError:
-        raise HTTPException(status_code=502, detail="Не удалось связаться с DeepSeek API.")
+        raise HTTPException(status_code=502, detail="Не удалось связаться с Groq API.")
 
     try:
         reply = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
-        raise HTTPException(status_code=502, detail="DeepSeek вернул ответ в неожиданном формате.")
+        raise HTTPException(status_code=502, detail="Groq вернул ответ в неожиданном формате.")
 
     if not isinstance(reply, str) or not reply.strip():
-        raise HTTPException(status_code=502, detail="DeepSeek вернул пустой ответ.")
+        raise HTTPException(status_code=502, detail="Groq вернул пустой ответ.")
 
     return ChatResponse(reply=reply.strip(), model=data.get("model", MODEL))
