@@ -1,19 +1,30 @@
+import asyncio
+import base64
+import binascii
 import os
+import re
 from typing import Literal
 
+import edge_tts
 import httpx
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 APP_NAME = "FLAMER AI Core"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("FLAMER_MODEL", "openai/gpt-oss-120b")
+VISION_MODEL = os.getenv("FLAMER_VISION_MODEL", "qwen/qwen3.8-27b")
+TTS_VOICE = os.getenv("FLAMER_TTS_VOICE", "ru-RU-DmitryNeural")
+MAX_IMAGE_BYTES = 7 * 1024 * 1024
 
 SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компаньон пользователя.
 Общайся на русском, если пользователь не попросил другой язык.
 Будь живым, внимательным, умным и прямым собеседником: без канцелярита,
 пустых обещаний и выдуманных фактов. Помогай думать, объяснять, планировать
 и решать задачи. Если не знаешь ответа — честно скажи об этом.
+Если пользователь прикрепил изображение, внимательно изучи именно его:
+описывай только то, что действительно видно, отделяй наблюдения от догадок.
 Не утверждай, что у тебя есть доступ к устройству, файлам, интернету,
 памяти или инструментам, если они не переданы тебе явно.
 Пока ты работаешь в первой версии FLAMER AI Core: у тебя нет постоянной
@@ -23,6 +34,7 @@ SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компань
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
+    image_data: str | None = Field(default=None, max_length=10_000_000)
 
 
 class ChatResponse(BaseModel):
@@ -31,7 +43,11 @@ class ChatResponse(BaseModel):
     provider: Literal["groq"] = "groq"
 
 
-app = FastAPI(title=APP_NAME, version="0.2.0")
+class VoiceRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+app = FastAPI(title=APP_NAME, version="0.3.0")
 
 
 @app.get("/health")
@@ -41,6 +57,8 @@ async def health():
         "service": APP_NAME,
         "provider": "groq",
         "model": MODEL,
+        "vision_model": VISION_MODEL,
+        "tts_voice": TTS_VOICE,
         "configured": bool(os.getenv("GROQ_API_KEY")),
     }
 
@@ -54,18 +72,37 @@ async def chat(request: ChatRequest):
             detail="AI Core не настроен: на сервере отсутствует GROQ_API_KEY.",
         )
 
+    message_content: str | list[dict] = request.message.strip()
+    selected_model = MODEL
+    if request.image_data:
+        match = re.fullmatch(r"data:(image/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)", request.image_data)
+        if not match:
+            raise HTTPException(status_code=400, detail="Не удалось прочитать изображение. Поддерживаются JPEG, PNG, WebP и GIF.")
+        mime_type, encoded = match.groups()
+        try:
+            image_bytes = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=400, detail="Файл изображения повреждён.")
+        if not image_bytes or len(image_bytes) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Изображение слишком большое. Максимальный размер — 7 МБ.")
+        message_content = [
+            {"type": "text", "text": request.message.strip() or "Проанализируй это изображение подробно."},
+            {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}},
+        ]
+        selected_model = VISION_MODEL
+
     payload = {
-        "model": MODEL,
+        "model": selected_model,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": request.message.strip()},
+            {"role": "user", "content": message_content},
         ],
         "stream": False,
         "max_completion_tokens": 2048,
     }
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
             response = await client.post(
                 GROQ_URL,
                 headers={
@@ -83,9 +120,9 @@ async def chat(request: ChatRequest):
         if status in (401, 403):
             detail = "Groq отклонил API-ключ. Проверь GROQ_API_KEY в настройках Render."
         elif status == 429:
-            detail = "Достигнут бесплатный лимит Groq. Подожди сброса лимита и попробуй снова."
+            detail = "Достигнут лимит Groq. Подожди сброса квоты и попробуй снова."
         elif status == 400:
-            detail = "Groq отклонил параметры запроса или идентификатор модели. Проверь FLAMER_MODEL."
+            detail = "Groq отклонил запрос. Проверь доступность выбранной модели и формат изображения."
         else:
             detail = f"Ошибка Groq API ({status}). Попробуй позже."
         raise HTTPException(status_code=502, detail=detail)
@@ -100,4 +137,23 @@ async def chat(request: ChatRequest):
     if not isinstance(reply, str) or not reply.strip():
         raise HTTPException(status_code=502, detail="Groq вернул пустой ответ.")
 
-    return ChatResponse(reply=reply.strip(), model=data.get("model", MODEL))
+    return ChatResponse(reply=reply.strip(), model=data.get("model", selected_model))
+
+
+@app.post("/v1/voice")
+async def voice(request: VoiceRequest):
+    try:
+        communicator = edge_tts.Communicate(request.text.strip(), TTS_VOICE)
+        audio = bytearray()
+        async for chunk in communicator.stream():
+            if chunk.get("type") == "audio":
+                audio.extend(chunk.get("data", b""))
+        if not audio:
+            raise RuntimeError("Edge TTS вернул пустой аудиопоток.")
+        return Response(
+            content=bytes(audio),
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "no-store"},
+        )
+    except Exception:
+        raise HTTPException(status_code=502, detail="Не удалось создать голосовой ответ. Попробуй ещё раз.")
