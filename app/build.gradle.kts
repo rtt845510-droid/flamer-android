@@ -13,13 +13,15 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 2
-        versionName = "0.2.0"
+        versionName = "0.3.0"
+        buildConfigField("String", "FLAMER_API_BASE_URL", "\\\"${providers.gradleProperty("flamerApiBaseUrl").orElse("").get()}\\\"")
     }
 
     sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/flamerLogoRes"))
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
