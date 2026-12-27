@@ -566,7 +566,7 @@ private fun VoiceScreen(
         latestListening(false)
         speaking = true
         try {
-            val audioFile = withContext(Dispatchers.IO) { requestEdgeVoice(context, reply) }
+            val audioFile = withContext(Dispatchers.IO) { requestNeuralVoice(context, reply) }
             val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
                 ?: throw IllegalStateException("Не удалось открыть аудио")
             try {
@@ -585,7 +585,7 @@ private fun VoiceScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            latestError("Edge TTS недоступен: включаю системный голос.")
+            latestError("Piper временно недоступен: включаю резервный голос Android.")
             kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
                 tts.language = Locale("ru", "RU")
                 tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
@@ -681,7 +681,7 @@ private fun ttsLanguageReady(context: Context) {
     // The fallback engine is configured when a reply needs to be spoken.
 }
 
-private suspend fun requestEdgeVoice(context: Context, text: String): File = withContext(Dispatchers.IO) {
+private suspend fun requestNeuralVoice(context: Context, text: String): File = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
