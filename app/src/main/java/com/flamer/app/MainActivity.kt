@@ -328,63 +328,58 @@ private fun ChatScreen(
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
             LaunchedEffect(maxX, maxY) {
-                // Home position: bottom-right corner.
-                buddyX = (maxX - 2f).coerceAtLeast(0f)
-                buddyY = (maxY - 2f).coerceAtLeast(0f)
+                // Start near the center; the whole chat viewport is the pet's territory.
+                buddyX = (maxX * 0.48f).coerceIn(8f, maxX)
+                buddyY = (maxY * 0.52f).coerceIn(8f, maxY)
             }
 
             LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY, messages.size) {
-                if (isDocked || termHintVisible) {
-                    // Thinking and contextual hints happen at his home spot, bottom-right.
-                    buddyX = (maxX - 2f).coerceAtLeast(0f)
-                    buddyY = (maxY - 2f).coerceAtLeast(0f)
-                } else if (!draggingBuddy) {
-                    buddyX = (maxX - 2f).coerceAtLeast(0f)
-                    buddyY = (maxY - 2f).coerceAtLeast(0f)
+                if (isDocked) {
+                    // During a reply he moves to a visible, central listening/thinking spot.
+                    buddyX = (maxX * 0.50f).coerceIn(8f, maxX)
+                    buddyY = (maxY * 0.20f).coerceIn(8f, maxY)
+                } else if (!draggingBuddy && !termHintVisible) {
                     while (true) {
-                        // Frequent little pet-like behaviors, staying close to his home corner.
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(1500L, 3000L))
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(900L, 1750L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
-                            val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky", "peek", "wiggle", "stretch", "bounce", "dance", "yawn", "tilt", "look", "playful", "shy", "happy", "surprised", "laugh", "wink").random()
+                            val action = listOf(
+                                "sniff", "explore", "alert", "groom", "rest", "curious",
+                                "binky", "peek", "wiggle", "stretch", "bounce", "dance",
+                                "yawn", "tilt", "look", "playful", "shy", "happy",
+                                "surprised", "laugh", "wink"
+                            ).random()
                             buddyGesture = action
 
-                            // Short explorations around the bottom-right home area only.
-                            val roamX = (maxX - 112f).coerceAtLeast(0f)
-                            val roamY = (maxY - 126f).coerceAtLeast(0f)
-                            val nextX = roamX + kotlin.random.Random.nextFloat() * (maxX - roamX).coerceAtLeast(0f)
-                            val nextY = roamY + kotlin.random.Random.nextFloat() * (maxY - roamY).coerceAtLeast(0f)
-                            if (action in listOf("explore", "sniff", "binky", "curious", "alert", "peek", "wiggle", "bounce", "dance", "playful", "look")) {
-                                buddyX = nextX
-                                buddyY = nextY
-                            }
+                            // Roam across the entire available viewport, with safe edge padding.
+                            val safeX = (maxX - 88f).coerceAtLeast(8f)
+                            val safeY = (maxY - 88f).coerceAtLeast(8f)
+                            buddyX = 8f + kotlin.random.Random.nextFloat() * (safeX - 8f).coerceAtLeast(0f)
+                            buddyY = 8f + kotlin.random.Random.nextFloat() * (safeY - 8f).coerceAtLeast(0f)
 
                             val actionDuration = when (action) {
-                                "binky" -> 1050L
-                                "explore" -> 1800L
-                                "sniff" -> 1450L
-                                "groom" -> 1750L
-                                "rest" -> 2300L
-                                "alert" -> 1200L
-                                "peek" -> 1000L
-                                "wiggle" -> 900L
-                                "stretch" -> 1900L
-                                "bounce" -> 950L
-                                "dance" -> 2100L
-                                "yawn" -> 1700L
-                                "tilt" -> 1200L
-                                "look" -> 1100L
-                                "playful" -> 1450L
-                                "shy" -> 1600L
-                                "happy" -> 1300L
-                                "surprised" -> 950L
-                                "laugh" -> 1250L
-                                "wink" -> 900L
-                                else -> 1500L
+                                "binky", "bounce" -> 1450L
+                                "explore" -> 2200L
+                                "sniff" -> 1900L
+                                "groom" -> 2200L
+                                "rest" -> 3000L
+                                "alert" -> 1550L
+                                "peek" -> 1450L
+                                "wiggle" -> 1250L
+                                "stretch" -> 2300L
+                                "dance" -> 2400L
+                                "yawn" -> 2100L
+                                "tilt", "look" -> 1600L
+                                "playful" -> 1900L
+                                "shy" -> 1900L
+                                "happy" -> 1700L
+                                "surprised" -> 1250L
+                                "laugh" -> 1700L
+                                "wink" -> 1250L
+                                else -> 1800L
                             }
 
-                            // Spontaneous remarks stay occasional and only appear in the buddy bubble.
                             if (messages.isNotEmpty() && buddyHint == null &&
-                                kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.24f else 0.08f) {
+                                kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.22f else 0.06f) {
                                 buddyHint = listOf(
                                     "О, что это у нас? 👀",
                                     "Погоди… хочу кое-что проверить.",
@@ -544,13 +539,13 @@ private fun ChatScreen(
                             onDragStart = { draggingBuddy = true },
                             onDragEnd = {
                                 draggingBuddy = false
-                                buddyX = maxX
-                                buddyY = (maxY - 8f).coerceAtLeast(8f)
+                                buddyX = buddyX.coerceIn(8f, maxX)
+                                buddyY = buddyY.coerceIn(8f, maxY)
                             },
                             onDragCancel = {
                                 draggingBuddy = false
-                                buddyX = maxX
-                                buddyY = (maxY - 8f).coerceAtLeast(8f)
+                                buddyX = buddyX.coerceIn(8f, maxX)
+                                buddyY = buddyY.coerceIn(8f, maxY)
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
