@@ -451,7 +451,7 @@ private fun ChatScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                FlameBuddy(sending || isTypingReply, Modifier.fillMaxSize(), buddyGesture)
+                FlameBuddy(sending || isTypingReply, Modifier.fillMaxSize(), buddyGesture, isTypingReply)
             }
         }
 
@@ -574,7 +574,8 @@ private fun formatAssistantInline(source: String): AnnotatedString = buildAnnota
 private fun FlameBuddy(
     thinking: Boolean,
     modifier: Modifier = Modifier,
-    mood: String = if (thinking) "thinking" else "calm"
+    mood: String = if (thinking) "thinking" else "calm",
+    mouthTalking: Boolean = false
 ) {
     val transition = rememberInfiniteTransition(label = "flamer_alive")
     val phase by transition.animateFloat(
@@ -603,7 +604,7 @@ private fun FlameBuddy(
     val t = phase
     val wave = kotlin.math.sin(t).toFloat()
     val wave2 = kotlin.math.sin(t * 1.7f + 0.8f).toFloat()
-    val speaking = mood in setOf("talking", "listening", "explaining", "teach", "presenting")
+    val speaking = mouthTalking || mood in setOf("talking", "listening", "explaining", "teach", "presenting")
     val mouthOpen = if (speaking) 0.045f + mouthPulse * 0.105f else if (mood in setOf("excited", "surprised", "celebrate", "success")) 0.10f else 0.035f
     val pose = GESTURE_POSES[mood] ?: GESTURE_POSES["idle"]!!
     val leftX by animateFloatAsState(pose.lx, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "left_hand_x")
@@ -936,7 +937,8 @@ private fun VoiceScreen(
                 listening -> "listening"
                 active -> "greeting"
                 else -> "idle"
-            }
+            },
+            speaking
         )
         Spacer(Modifier.height(12.dp))
         Text(
