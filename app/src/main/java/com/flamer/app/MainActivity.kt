@@ -282,13 +282,17 @@ private fun ChatScreen(
     LaunchedEffect(sending, isTypingReply, lastAssistant) {
         if (sending) {
             movingToCorner = true
-            buddyGesture = "thinking"
-            kotlinx.coroutines.delay(1100L)
+            buddyHint = "Уже бегу…"
+            buddyGesture = "curious"
+            kotlinx.coroutines.delay(850L)
+            if (sending) buddyGesture = "thinking"
+            kotlinx.coroutines.delay(1050L)
             if (sending) buddyGesture = "thinking_hard"
-            kotlinx.coroutines.delay(1500L)
+            kotlinx.coroutines.delay(1200L)
             if (sending) buddyGesture = "searching"
         } else {
             movingToCorner = false
+            buddyHint = null
             buddyGesture = if (isTypingReply) "talking"
                 else lastAssistant?.let { gestureForText(it) } ?: "idle"
         }
@@ -323,45 +327,46 @@ private fun ChatScreen(
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
             LaunchedEffect(maxX, maxY) {
-                if (buddyX < 0f || buddyY < 0f) {
-                    buddyX = maxX
-                    buddyY = (maxY - 8f).coerceAtLeast(8f)
-                } else {
-                    buddyX = maxX
-                    buddyY = buddyY.coerceIn(8f, (maxY - 8f).coerceAtLeast(8f))
-                }
+                // Home position: bottom-right corner.
+                buddyX = (maxX - 2f).coerceAtLeast(0f)
+                buddyY = (maxY - 2f).coerceAtLeast(0f)
             }
 
             LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY, messages.size) {
                 if (isDocked || termHintVisible) {
-                    buddyX = maxX
-                    buddyY = 8f
+                    // Thinking and contextual hints happen at his home spot, bottom-right.
+                    buddyX = (maxX - 2f).coerceAtLeast(0f)
+                    buddyY = (maxY - 2f).coerceAtLeast(0f)
                 } else if (!draggingBuddy) {
-                    buddyX = maxX
-                    buddyY = (maxY - 8f).coerceAtLeast(8f)
+                    buddyX = (maxX - 2f).coerceAtLeast(0f)
+                    buddyY = (maxY - 2f).coerceAtLeast(0f)
                     while (true) {
-                        // Keep the companion lively: short, varied pauses instead of long idle freezes.
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(2600L, 5200L))
+                        // Frequent little pet-like behaviors, staying close to his home corner.
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(1500L, 3000L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
-                            val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky").random()
+                            val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky", "peek", "wiggle").random()
                             buddyGesture = action
 
-                            // Roam across the whole available area, not just a tiny strip in the corner.
-                            val nextX = 8f + kotlin.random.Random.nextFloat() * (maxX - 16f).coerceAtLeast(0f)
-                            val nextY = 8f + kotlin.random.Random.nextFloat() * (maxY - 16f).coerceAtLeast(0f)
-                            if (action in listOf("explore", "sniff", "binky", "curious", "alert")) {
+                            // Short explorations around the bottom-right home area only.
+                            val roamX = (maxX - 112f).coerceAtLeast(0f)
+                            val roamY = (maxY - 126f).coerceAtLeast(0f)
+                            val nextX = roamX + kotlin.random.Random.nextFloat() * (maxX - roamX).coerceAtLeast(0f)
+                            val nextY = roamY + kotlin.random.Random.nextFloat() * (maxY - roamY).coerceAtLeast(0f)
+                            if (action in listOf("explore", "sniff", "binky", "curious", "alert", "peek", "wiggle")) {
                                 buddyX = nextX
                                 buddyY = nextY
                             }
 
                             val actionDuration = when (action) {
-                                "binky" -> 1200L
-                                "explore" -> 2200L
-                                "sniff" -> 1700L
-                                "groom" -> 2100L
-                                "rest" -> 3000L
-                                "alert" -> 1400L
-                                else -> 1800L
+                                "binky" -> 1050L
+                                "explore" -> 1800L
+                                "sniff" -> 1450L
+                                "groom" -> 1750L
+                                "rest" -> 2300L
+                                "alert" -> 1200L
+                                "peek" -> 1000L
+                                "wiggle" -> 900L
+                                else -> 1500L
                             }
 
                             // Spontaneous remarks stay occasional and only appear in the buddy bubble.
@@ -373,7 +378,11 @@ private fun ChatScreen(
                                     "Кажется, я заметил интересную штуку!",
                                     "Хм. Любопытно получается.",
                                     "Так-так, дай-ка посмотрю поближе.",
-                                    "У меня тут появилась мысль!"
+                                    "У меня тут появилась мысль!",
+                                    "Ой, кажется, я кое-что понял!",
+                                    "А если посмотреть с другой стороны?",
+                                    "Мне надо это исследовать!",
+                                    "Ха! Вот это интересно!"
                                 ).random()
                             }
                             kotlinx.coroutines.delay(actionDuration)
@@ -447,18 +456,6 @@ private fun ChatScreen(
                 LaunchedEffect(messages.size, sending) {
                     val lastIndex = messages.lastIndex + if (sending) 1 else 0
                     if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
-                }
-            }
-
-            if (movingToCorner && sending) {
-                Surface(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 78.dp).zIndex(7f),
-                    color = Color(0xFF282A30),
-                    shape = RoundedCornerShape(18.dp),
-                    shadowElevation = 4.dp
-                ) {
-                    Text("Уже бегу…", color = Color(0xFFE9E9EB), fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                 }
             }
 
