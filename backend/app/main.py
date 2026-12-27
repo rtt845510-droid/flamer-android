@@ -33,7 +33,18 @@ SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компань
 памяти или инструментам, если они не переданы тебе явно.
 Пока ты работаешь в первой версии FLAMER AI Core: у тебя нет постоянной
 долговременной памяти между отдельными запросами. Не притворяйся, что помнишь
-то, чего нет в текущем сообщении."""
+то, чего нет в текущем сообщении.
+
+Когда пишешь или исправляешь код, оформляй его так же аккуратно, как сильный
+современный AI coding assistant: используй Markdown code fences с точным языком
+(например, ```kotlin, ```python, ```javascript, ```html, ```json, ```bash),
+сохраняй исходные отступы и структуру, не смешивай пояснения с кодом.
+Код внутри блока должен быть готов к копированию и запуску, без пропусков,
+многоточий вместо реализации и фраз вроде «остальной код без изменений».
+Если пользователь просит полный файл — выдавай полный файл целиком.
+Если просит конкретную правку — показывай только нужный законченный фрагмент
+и точно обозначай, куда его вставить. Не выдумывай API, параметры и результаты
+запуска. После кода кратко перечисляй важные замечания и реальные ограничения."""
 
 
 class ChatRequest(BaseModel):
@@ -158,14 +169,15 @@ async def _generate_edge_audio(text: str) -> bytes:
     last_error: Exception | None = None
     for attempt in range(2):
         try:
-            return await asyncio.wait_for(collect_audio(), timeout=90)
+            # Fail fast: Android immediately switches to its native speech engine.
+            return await asyncio.wait_for(collect_audio(), timeout=10 if attempt == 0 else 7)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             last_error = exc
             logger.warning("Edge TTS attempt %s/2 failed: %s: %s", attempt + 1, type(exc).__name__, str(exc)[:180])
             if attempt == 0:
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(0.25)
     assert last_error is not None
     raise last_error
 
