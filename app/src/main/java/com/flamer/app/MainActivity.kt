@@ -773,8 +773,11 @@ private fun FlameBuddy(
                 "thinking", "thinking_hard", "curious", "idea" -> 3400
                 "listening" -> 3900
                 "binky" -> 760
-                "groom", "sniff" -> 1800
-                "explore", "alert", "peek", "wiggle" -> 1350
+                "groom", "sniff", "stretch", "yawn", "shy" -> 1800
+                "explore", "alert", "peek", "wiggle", "tilt", "look" -> 1350
+                "bounce", "surprised", "laugh" -> 850
+                "dance", "playful", "happy" -> 1150
+                "wink" -> 2200
                 "rest" -> 6200
                 else -> 4600
             }, easing = LinearEasing
@@ -808,9 +811,12 @@ private fun FlameBuddy(
         val bobAmount = when (mood) {
             "binky", "celebrate", "celebration" -> 0.040f
             "rest", "sleepy", "tired" -> 0.002f
-            "sniff", "groom", "alert", "peek" -> 0.004f
-            "wiggle" -> 0.026f
-            "excited", "happy" -> 0.020f
+            "sniff", "groom", "alert", "peek", "look", "tilt" -> 0.004f
+            "wiggle", "dance", "playful" -> 0.026f
+            "bounce", "surprised" -> 0.045f
+            "stretch" -> 0.012f
+            "yawn", "shy" -> 0.003f
+            "excited", "happy", "laugh" -> 0.020f
             else -> 0.008f
         }
         val bob = wave * h * bobAmount
@@ -820,7 +826,7 @@ private fun FlameBuddy(
         val glowAlpha = when (mood) {
             "thinking", "thinking_hard", "analyze", "searching" -> 0.25f
             "talking", "listening", "explaining", "teach", "presenting" -> 0.30f
-            "excited", "happy", "celebrate", "success", "welcome" -> 0.34f
+            "excited", "happy", "laugh", "playful", "dance", "bounce", "celebrate", "success", "welcome" -> 0.38f
             else -> 0.20f
         }
         drawCircle(Color(0xFFFF7139).copy(alpha = glowAlpha), w * (0.48f + wave * 0.010f), androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
@@ -868,30 +874,32 @@ private fun FlameBuddy(
         drawPath(body, Brush.verticalGradient(listOf(Color(0xFFFFE8B8), Color(0xFFFFB45F), Color(0xFFFF7139), Color(0xFFC83D28))))
         drawOval(Color(0xFFFFE0A6).copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.48f + bob), androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.38f))
 
-        val eyeY = h * (if (mood in setOf("thinking", "thinking_hard", "analyze", "curious")) 0.525f else 0.55f) + bob
+        val eyeY = h * (if (mood in setOf("thinking", "thinking_hard", "analyze", "curious", "look", "tilt")) 0.525f else 0.55f) + bob
         val eyeW = w * when (mood) {
-            "surprised", "alert" -> 0.115f
-            "curious", "peek" -> 0.112f
-            "happy", "excited", "laugh", "binky" -> 0.108f
+            "surprised", "alert", "bounce" -> 0.115f
+            "curious", "peek", "look", "shy" -> 0.112f
+            "happy", "excited", "laugh", "binky", "playful" -> 0.108f
             "sleepy", "rest", "tired" -> 0.095f
             else -> 0.105f
         }
         val eyeMoodScale = when (mood) {
-            "surprised", "alert", "curious", "peek" -> 1.22f
-            "happy", "excited", "laugh", "binky" -> 0.72f
+            "surprised", "alert", "curious", "peek", "look", "bounce" -> 1.22f
+            "happy", "excited", "laugh", "binky", "playful", "dance" -> 0.72f
+            "shy", "wink" -> 0.62f
             "sleepy", "rest", "tired" -> 0.42f
             else -> 1f
         }
         val eyeH = (h * 0.11f * blink * eyeMoodScale).coerceAtLeast(h * 0.012f)
         val eyeOffset = when (mood) {
             "happy", "excited", "celebrate", "success", "laugh", "binky" -> h * 0.015f
-            "curious", "peek" -> -h * 0.006f
+            "curious", "peek", "look", "tilt" -> -h * 0.006f
+            "shy" -> h * 0.012f
             else -> 0f
         }
         val leftEye = androidx.compose.ui.geometry.Offset(w * 0.385f, eyeY + eyeOffset)
         val rightEye = androidx.compose.ui.geometry.Offset(w * 0.615f, eyeY + eyeOffset)
-        val leftEyeW = eyeW * if (mood in setOf("curious", "peek", "confused")) 0.92f else 1f
-        val rightEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "wink")) 1.12f else 1f
+        val leftEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "shy")) 0.92f else 1f
+        val rightEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "wink", "look")) 1.12f else 1f
         drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - leftEyeW / 2f, leftEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(leftEyeW, eyeH))
         drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - rightEyeW / 2f, rightEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(rightEyeW, eyeH))
 
@@ -900,11 +908,11 @@ private fun FlameBuddy(
         val browY = eyeY - h * 0.095f
         val leftBrow = Path().apply {
             when (mood) {
-                "surprised", "alert", "peek" -> {
+                "surprised", "alert", "peek", "bounce" -> {
                     moveTo(w * 0.30f, browY + h * 0.012f)
                     quadraticTo(w * 0.385f, browY - h * 0.055f, w * 0.47f, browY + h * 0.005f)
                 }
-                "confused", "curious", "thinking", "thinking_hard", "idea" -> {
+                "confused", "curious", "thinking", "thinking_hard", "idea", "look", "tilt" -> {
                     moveTo(w * 0.30f, browY + h * 0.025f)
                     quadraticTo(w * 0.39f, browY - h * 0.035f, w * 0.47f, browY + h * 0.012f)
                 }
@@ -920,11 +928,11 @@ private fun FlameBuddy(
         }
         val rightBrow = Path().apply {
             when (mood) {
-                "curious", "peek", "confused", "thinking", "thinking_hard", "idea" -> {
+                "curious", "peek", "confused", "thinking", "thinking_hard", "idea", "look", "tilt" -> {
                     moveTo(w * 0.53f, browY - h * 0.025f)
                     quadraticTo(w * 0.62f, browY - h * 0.075f, w * 0.70f, browY - h * 0.005f)
                 }
-                "surprised", "alert" -> {
+                "surprised", "alert", "bounce" -> {
                     moveTo(w * 0.53f, browY + h * 0.005f)
                     quadraticTo(w * 0.615f, browY - h * 0.055f, w * 0.70f, browY + h * 0.012f)
                 }
@@ -942,21 +950,21 @@ private fun FlameBuddy(
         drawPath(leftBrow, browColor, style = browStroke)
         drawPath(rightBrow, browColor, style = browStroke)
 
-        if (mood in setOf("happy", "excited", "curious", "peek", "binky", "laugh")) {
+        if (mood in setOf("happy", "excited", "curious", "peek", "binky", "laugh", "playful", "shy", "dance")) {
             drawCircle(Color(0xFFFF806B).copy(alpha = 0.24f), w * 0.045f, androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.66f + bob))
             drawCircle(Color(0xFFFF806B).copy(alpha = 0.24f), w * 0.045f, androidx.compose.ui.geometry.Offset(w * 0.71f, h * 0.66f + bob))
         }
 
         val mouthY = h * 0.70f + bob
-        if (speaking || mood in setOf("excited", "surprised", "celebrate", "success", "laugh")) {
+        if (speaking || mood in setOf("excited", "surprised", "celebrate", "success", "laugh", "bounce", "happy", "playful")) {
             drawOval(eyeColor, androidx.compose.ui.geometry.Offset(w * 0.455f, mouthY - h * mouthOpen * 0.35f), androidx.compose.ui.geometry.Size(w * 0.09f, h * mouthOpen))
             drawOval(Color(0xFFFFA18A), androidx.compose.ui.geometry.Offset(w * 0.475f, mouthY + h * mouthOpen * 0.16f), androidx.compose.ui.geometry.Size(w * 0.05f, h * mouthOpen * 0.24f))
         } else {
             val smile = Path().apply {
                 moveTo(w * 0.43f, mouthY)
-                if (mood in setOf("sad", "apologize", "tired", "sleepy", "rest")) {
+                if (mood in setOf("sad", "apologize", "tired", "sleepy", "rest", "yawn")) {
                     cubicTo(w * 0.47f, mouthY - h * 0.045f, w * 0.54f, mouthY - h * 0.045f, w * 0.58f, mouthY)
-                } else if (mood in setOf("confused", "unsure")) {
+                } else if (mood in setOf("confused", "unsure", "shy", "tilt")) {
                     cubicTo(w * 0.47f, mouthY + h * 0.035f, w * 0.54f, mouthY + h * 0.005f, w * 0.58f, mouthY + h * 0.025f)
                 } else {
                     cubicTo(w * 0.47f, mouthY + h * 0.065f, w * 0.54f, mouthY + h * 0.065f, w * 0.58f, mouthY)
