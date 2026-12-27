@@ -59,6 +59,7 @@ SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компань
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     image_data: str | None = Field(default=None, max_length=10_000_000)
+    voice_mode: bool = False
 
 
 class ChatResponse(BaseModel):
@@ -117,14 +118,22 @@ async def chat(request: ChatRequest):
         ]
         selected_model = VISION_MODEL
 
+    system_prompt = SYSTEM_PROMPT
+    if request.voice_mode:
+        system_prompt += (
+            "\n\nГОЛОСОВОЙ РЕЖИМ: отвечай естественно, как в живом разговоре. "
+            "Сразу переходи к сути. Обычно 1–3 коротких предложения, максимум 350 символов. "
+            "Не используй Markdown, списки, заголовки и код, если пользователь прямо этого не просит."
+        )
+
     payload = {
         "model": selected_model,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": message_content},
         ],
         "stream": False,
-        "max_completion_tokens": 2048,
+        "max_completion_tokens": 384 if request.voice_mode else 2048,
     }
 
     try:

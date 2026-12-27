@@ -208,7 +208,7 @@ private fun FlamerApp(context: Context) {
                     if (question.isNotBlank() && !voiceSending) {
                         voiceSending = true; voiceReply = ""; voiceError = ""
                         scope.launch {
-                            try { voiceReply = sendToFlamerCore(question, context) }
+                            try { voiceReply = sendToFlamerCore(question, context, voiceMode = true) }
                             catch (e: Exception) { voiceError = e.message ?: "Не удалось получить ответ" }
                             finally { voiceSending = false }
                         }
@@ -1136,7 +1136,7 @@ private fun VoiceScreen(
         try {
             var audioFile: File? = null
             try {
-                for (speechChunk in splitSpeechText(reply, 180)) {
+                for (speechChunk in splitSpeechText(reply, 4500)) {
                     if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
                     audioFile = withContext(Dispatchers.IO) { requestNeuralVoice(context, speechChunk, voiceGender) }
                     try {
@@ -1372,8 +1372,8 @@ private suspend fun requestNeuralVoice(context: Context, text: String, voiceGend
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
-        connectTimeout = 20000
-        readTimeout = 120000
+        connectTimeout = 10000
+        readTimeout = 45000
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
@@ -1468,15 +1468,15 @@ private fun SettingsScreen(modifier: Modifier = Modifier, voiceGender: String, o
     }
 }
 
-private suspend fun sendToFlamerCore(message: String, context: Context, imageUri: Uri? = null): String = withContext(Dispatchers.IO) {
+private suspend fun sendToFlamerCore(message: String, context: Context, imageUri: Uri? = null, voiceMode: Boolean = false): String = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/chat").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"; connectTimeout = 20000; readTimeout = 120000; doOutput = true
+        requestMethod = "POST"; connectTimeout = 10000; readTimeout = 60000; doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
     try {
-        val body = JSONObject().put("message", message)
+        val body = JSONObject().put("message", message).put("voice_mode", voiceMode)
         if (imageUri != null) {
             val mime = context.contentResolver.getType(imageUri) ?: "image/jpeg"
             if (mime !in setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")) throw IllegalArgumentException("Поддерживаются фото JPEG, PNG, WebP и GIF.")
