@@ -34,6 +34,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -300,7 +302,7 @@ private fun ChatScreen(
 
     LaunchedEffect(buddyHint) {
         if (buddyHint != null) {
-            kotlinx.coroutines.delay(2300)
+            kotlinx.coroutines.delay(4200)
             buddyHint = null
             buddyGesture = lastAssistant?.let { gestureForText(it) } ?: "idle"
         }
@@ -328,23 +330,42 @@ private fun ChatScreen(
 
             LaunchedEffect(maxX, maxY) {
                 if (buddyX < 0f || buddyY < 0f) {
-                    buddyX = maxX * 0.72f
-                    buddyY = maxY * 0.28f
+                    buddyX = maxX
+                    buddyY = (maxY - 8f).coerceAtLeast(8f)
                 } else {
-                    buddyX = buddyX.coerceIn(0f, maxX)
-                    buddyY = buddyY.coerceIn(0f, maxY)
+                    buddyX = maxX
+                    buddyY = buddyY.coerceIn(8f, (maxY - 8f).coerceAtLeast(8f))
                 }
             }
 
-            LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY) {
+            LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY, messages.size) {
                 if (isDocked || termHintVisible) {
                     buddyX = maxX
-                    buddyY = 66f.coerceAtMost(maxY)
+                    buddyY = 8f
                 } else if (!draggingBuddy) {
+                    buddyX = maxX
+                    buddyY = (maxY - 8f).coerceAtLeast(8f)
                     while (true) {
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(7600L, 11800L))
-                        buddyX = if (maxX > 0f) kotlin.random.Random.nextFloat() * maxX else 0f
-                        buddyY = if (maxY > 0f) kotlin.random.Random.nextFloat() * maxY else 0f
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(18000L, 29000L))
+                        if (!isDocked && !termHintVisible && !draggingBuddy) {
+                            buddyGesture = listOf("curious", "idea", "question", "look", "wave").random()
+                            if (messages.isNotEmpty() && buddyHint == null && kotlin.random.Random.nextFloat() < 0.72f) {
+                                buddyHint = listOf(
+                                    "О, интересная мысль. Продолжай!",
+                                    "Хм… кажется, тут есть любопытная деталь.",
+                                    "А давай копнём чуть глубже? 👀",
+                                    "У меня появилась одна идея!",
+                                    "Я внимательно слежу за нашей мыслью.",
+                                    "О, вот это уже интересно!"
+                                ).random()
+                            }
+                            buddyY = 8f
+                            kotlinx.coroutines.delay(4300L)
+                            if (!isDocked && !termHintVisible && !draggingBuddy) {
+                                buddyY = (maxY - 8f).coerceAtLeast(8f)
+                                kotlinx.coroutines.delay(1700L)
+                            }
+                        }
                     }
                 }
             }
@@ -370,7 +391,7 @@ private fun ChatScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxSize().padding(start = 17.dp, end = 92.dp, top = 10.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(17.dp),
                     contentPadding = PaddingValues(top = if (isDocked || termHintVisible) 142.dp else 12.dp, bottom = 22.dp)
                 ) {
@@ -474,8 +495,16 @@ private fun ChatScreen(
                     .pointerInput(maxX, maxY) {
                         detectDragGestures(
                             onDragStart = { draggingBuddy = true },
-                            onDragEnd = { draggingBuddy = false },
-                            onDragCancel = { draggingBuddy = false },
+                            onDragEnd = {
+                                draggingBuddy = false
+                                buddyX = maxX
+                                buddyY = (maxY - 8f).coerceAtLeast(8f)
+                            },
+                            onDragCancel = {
+                                draggingBuddy = false
+                                buddyX = maxX
+                                buddyY = (maxY - 8f).coerceAtLeast(8f)
+                            },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 val dx = with(density) { dragAmount.x.toDp().value }
@@ -487,14 +516,14 @@ private fun ChatScreen(
                     }
                     .clickable {
                         val lines = listOf(
-                            "Я здесь! Что будем делать?",
-                            "Поймал мой взгляд 😄",
-                            "Можешь перетащить меня куда угодно.",
-                            "Я слушаю. Давай задачу!",
-                            "Хочешь — просто поболтаем."
+                            "О! Ты меня заметил 😄",
+                            "Я тут кое-что обдумывал. Есть идея!",
+                            "Хочешь, покажу, что мне показалось интересным?",
+                            "Я слушаю. И мне правда любопытно.",
+                            "Кажется, мы можем копнуть глубже 👀"
                         )
-                        buddyHint = lines[kotlin.random.Random.nextInt(lines.size)]
-                        buddyGesture = "wave"
+                        buddyHint = lines.random()
+                        buddyGesture = "curious"
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -540,44 +569,107 @@ private fun ChatScreen(
 private fun MarkdownAssistantText(raw: String) {
     val lines = raw.replace("\r\n", "\n").split("\n")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        var insideCode = false
-        lines.forEach { original ->
-            val line = original.trimEnd()
+        var index = 0
+        while (index < lines.size) {
+            val line = lines[index].trimEnd()
             if (line.trim().startsWith(96.toChar().toString().repeat(3))) {
-                insideCode = !insideCode
-            } else if (insideCode) {
-                Surface(color = Color(0xFF1B1D22), shape = RoundedCornerShape(9.dp)) {
-                    Text(line.ifBlank { " " }, color = Color(0xFFFFC08F), fontSize = 13.sp, lineHeight = 19.sp,
-                        fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp))
+                val fence = line.trim().removePrefix(96.toChar().toString().repeat(3)).trim()
+                val language = fence.substringBefore(" ").ifBlank { "code" }
+                index++
+                val codeLines = mutableListOf<String>()
+                while (index < lines.size && !lines[index].trim().startsWith(96.toChar().toString().repeat(3))) {
+                    codeLines.add(lines[index])
+                    index++
                 }
-            } else when {
-                line.isBlank() -> Spacer(Modifier.height(3.dp))
-                line.startsWith("### ") -> Text(formatAssistantInline(line.removePrefix("### ")), color = Color(0xFFF0D6CA), fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
-                line.startsWith("## ") -> Text(formatAssistantInline(line.removePrefix("## ")), color = White, fontSize = 19.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
-                line.startsWith("# ") -> Text(formatAssistantInline(line.removePrefix("# ")), color = White, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold)
-                line.startsWith(">") -> Surface(color = Color(0xFF1B1D22), shape = RoundedCornerShape(9.dp)) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
-                        Box(Modifier.width(3.dp).height(28.dp).clip(CircleShape).background(Orange))
-                        Spacer(Modifier.width(9.dp))
-                        Text(formatAssistantInline(line.removePrefix(">").trim()), color = Color(0xFFD8DADE), fontSize = 14.sp, lineHeight = 21.sp)
-                    }
-                }
-                line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Text("•", color = Orange, fontSize = 17.sp, modifier = Modifier.padding(end = 9.dp))
-                    Text(formatAssistantInline(line.drop(2)), color = Color(0xFFE6E6E8), fontSize = 15.sp, lineHeight = 25.sp, modifier = Modifier.weight(1f))
-                }
-                else -> {
-                    val prefix = line.takeWhile { it.isDigit() || it == '.' || it == ')' }
-                    if (prefix.isNotBlank() && prefix.any { it.isDigit() } && prefix.length <= 5 && line.drop(prefix.length).startsWith(" ")) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                            Text(prefix, color = Orange, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 9.dp))
-                            Text(formatAssistantInline(line.drop(prefix.length).trimStart()), color = White, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.weight(1f))
+                if (index < lines.size) index++
+                CodeSnippetCard(language, codeLines.joinToString("\n"))
+            } else {
+                when {
+                    line.isBlank() -> Spacer(Modifier.height(3.dp))
+                    line.startsWith("### ") -> Text(formatAssistantInline(line.removePrefix("### ")), color = Color(0xFFF0D6CA), fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                    line.startsWith("## ") -> Text(formatAssistantInline(line.removePrefix("## ")), color = White, fontSize = 19.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
+                    line.startsWith("# ") -> Text(formatAssistantInline(line.removePrefix("# ")), color = White, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold)
+                    line.startsWith(">") -> Surface(color = Color(0xFF1B1D22), shape = RoundedCornerShape(9.dp)) {
+                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
+                            Box(Modifier.width(3.dp).height(28.dp).clip(CircleShape).background(Orange))
+                            Spacer(Modifier.width(9.dp))
+                            Text(formatAssistantInline(line.removePrefix(">").trim()), color = Color(0xFFD8DADE), fontSize = 14.sp, lineHeight = 21.sp)
                         }
-                    } else {
-                        Text(formatAssistantInline(line), color = Color(0xFFE6E6E8), fontSize = 15.sp, lineHeight = 25.sp)
                     }
+                    line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Text("•", color = Orange, fontSize = 17.sp, modifier = Modifier.padding(end = 9.dp))
+                        Text(formatAssistantInline(line.drop(2)), color = Color(0xFFE6E6E8), fontSize = 15.sp, lineHeight = 25.sp, modifier = Modifier.weight(1f))
+                    }
+                    else -> {
+                        val prefix = line.takeWhile { it.isDigit() || it == '.' || it == ')' }
+                        if (prefix.isNotBlank() && prefix.any { it.isDigit() } && prefix.length <= 5 && line.drop(prefix.length).startsWith(" ")) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                Text(prefix, color = Orange, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 9.dp))
+                                Text(formatAssistantInline(line.drop(prefix.length).trimStart()), color = Color(0xFFE6E6E8), fontSize = 15.sp, lineHeight = 25.sp, modifier = Modifier.weight(1f))
+                            }
+                        } else {
+                            Text(formatAssistantInline(line), color = Color(0xFFE6E6E8), fontSize = 15.sp, lineHeight = 25.sp)
+                        }
+                    }
+                }
+                index++
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodeSnippetCard(language: String, code: String) {
+    val clipboard = LocalClipboardManager.current
+    Surface(
+        color = Color(0xFF17191E),
+        shape = RoundedCornerShape(13.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF30333A))
+    ) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF202329)).padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(language.uppercase(), color = Color(0xFFB7BAC2), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = { clipboard.setText(AnnotatedString(code)) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text("Копировать", color = Color(0xFFE2A98F), fontSize = 11.sp)
                 }
             }
+            SelectionContainer {
+                Text(
+                    highlightCode(code),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+private fun highlightCode(code: String): AnnotatedString {
+    val pattern = Regex(
+        "\"\"\"[\\s\\S]*?\"\"\"|\\\"(?:\\\\.|[^\\\"\\\\])*\\\"|'(?:\\\\.|[^'\\\\])*'|//[^\\n]*|#[^\\n]*|\\b(?:fun|val|var|class|object|interface|return|if|else|when|for|while|suspend|private|public|const|import|package|from|as|def|async|await|try|catch|throw|new|let|function|true|false|null|None|self|this)\\b|\\b\\d+(?:\\.\\d+)?\\b"
+    )
+    return buildAnnotatedString {
+        append(code)
+        pattern.findAll(code).forEach { match ->
+            val token = match.value
+            val color = when {
+                token.startsWith("//") || token.startsWith("#") -> Color(0xFF7F9B83)
+                token.startsWith("\"") || token.startsWith("'") -> Color(0xFFCEAA79)
+                token.firstOrNull()?.isDigit() == true -> Color(0xFFB69AD8)
+                token in setOf("true", "false", "null", "None") -> Color(0xFFE49A9A)
+                else -> Color(0xFF83B8D5)
+            }
+            addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
         }
     }
 }
@@ -629,10 +721,11 @@ private fun FlameBuddy(
         0f, (2f * Math.PI).toFloat(),
         infiniteRepeatable(tween(
             durationMillis = when (mood) {
-                "excited", "happy", "talking" -> 850
-                "thinking" -> 1250
-                "listening" -> 1750
-                else -> 2300
+                "excited", "happy" -> 1900
+                "talking", "explaining", "teach", "presenting" -> 1250
+                "thinking", "thinking_hard", "curious", "idea" -> 3400
+                "listening" -> 3900
+                else -> 4600
             }, easing = LinearEasing
         )), label = "body_motion"
     )
@@ -661,8 +754,8 @@ private fun FlameBuddy(
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val bob = wave * h * if (mood == "excited" || mood == "happy") 0.035f else 0.018f
-        val cx = w * 0.5f + wave2 * w * 0.018f
+        val bob = wave * h * if (mood == "excited" || mood == "happy") 0.020f else 0.008f
+        val cx = w * 0.5f + wave2 * w * 0.006f
         val bodyTop = h * 0.035f + bob
         val eyeColor = Color(0xFF54271F)
         val glowAlpha = when (mood) {
@@ -671,15 +764,15 @@ private fun FlameBuddy(
             "excited", "happy", "celebrate", "success", "welcome" -> 0.34f
             else -> 0.20f
         }
-        drawCircle(Color(0xFFFF7139).copy(alpha = glowAlpha), w * (0.48f + wave * 0.025f), androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
+        drawCircle(Color(0xFFFF7139).copy(alpha = glowAlpha), w * (0.48f + wave * 0.010f), androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
         drawCircle(Color(0xFFFFB36B).copy(alpha = 0.10f), w * 0.34f, androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
 
         // Arms are separate animated limbs, not static decorations.
         val shoulderY = h * 0.62f + bob
         val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.22f, shoulderY)
         val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.78f, shoulderY)
-        val leftHand = androidx.compose.ui.geometry.Offset(w * (leftX + wave * if (mood in setOf("wave", "greeting", "celebrate", "goodbye")) 0.018f else 0.003f), h * (leftY + bob / h))
-        val rightHand = androidx.compose.ui.geometry.Offset(w * (rightX + wave2 * if (mood in setOf("wave", "greeting", "goodbye")) 0.018f else 0.003f), h * (rightY + bob / h))
+        val leftHand = androidx.compose.ui.geometry.Offset(w * (leftX + wave * if (mood in setOf("wave", "greeting", "celebrate", "goodbye")) 0.018f else 0.0008f), h * (leftY + bob / h))
+        val rightHand = androidx.compose.ui.geometry.Offset(w * (rightX + wave2 * if (mood in setOf("wave", "greeting", "goodbye")) 0.018f else 0.0008f), h * (rightY + bob / h))
         val armBrush = Brush.linearGradient(listOf(Color(0xFFFFE0A6), Color(0xFFFF9A4D), Color(0xFFE6532D)))
         val armStyle = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.072f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
         val leftArm = Path().apply {
