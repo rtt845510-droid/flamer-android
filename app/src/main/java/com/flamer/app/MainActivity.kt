@@ -130,6 +130,8 @@ private fun FlamerApp(context: Context) {
     var voiceSending by remember { mutableStateOf(false) }
     var voiceListening by remember { mutableStateOf(false) }
     var voiceError by remember { mutableStateOf("") }
+    val voicePrefs = remember { context.getSharedPreferences("flamer_voice_settings", Context.MODE_PRIVATE) }
+    var voiceGender by remember { mutableStateOf(voicePrefs.getString("voice_gender", "female") ?: "female") }
     var attachedImage by remember { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachedImage = it }
     var deleting by remember { mutableStateOf<String?>(null) }
@@ -198,7 +200,7 @@ private fun FlamerApp(context: Context) {
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
             2 -> VoiceScreen(
-                Modifier.padding(padding), voiceDraft, voiceReply, voiceSending, voiceListening, voiceError,
+                Modifier.padding(padding), voiceDraft, voiceReply, voiceSending, voiceListening, voiceError, voiceGender,
                 onRecognized = { voiceDraft = it; voiceError = "" },
                 onListeningChanged = { voiceListening = it },
                 onListenError = { voiceError = it; voiceListening = false },
@@ -213,7 +215,10 @@ private fun FlamerApp(context: Context) {
                     }
                 }
             )
-            else -> SettingsScreen(Modifier.padding(padding))
+            else -> SettingsScreen(Modifier.padding(padding), voiceGender) { selected ->
+                voiceGender = selected
+                voicePrefs.edit().putString("voice_gender", selected).apply()
+            }
         }
     }
 
@@ -328,63 +333,58 @@ private fun ChatScreen(
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
             LaunchedEffect(maxX, maxY) {
-                // Home position: bottom-right corner.
-                buddyX = (maxX - 2f).coerceAtLeast(0f)
-                buddyY = (maxY - 2f).coerceAtLeast(0f)
+                // Start near the center; the whole chat viewport is the pet's territory.
+                buddyX = (maxX * 0.48f).coerceIn(8f, maxX)
+                buddyY = (maxY * 0.52f).coerceIn(8f, maxY)
             }
 
             LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY, messages.size) {
-                if (isDocked || termHintVisible) {
-                    // Thinking and contextual hints happen at his home spot, bottom-right.
-                    buddyX = (maxX - 2f).coerceAtLeast(0f)
-                    buddyY = (maxY - 2f).coerceAtLeast(0f)
-                } else if (!draggingBuddy) {
-                    buddyX = (maxX - 2f).coerceAtLeast(0f)
-                    buddyY = (maxY - 2f).coerceAtLeast(0f)
+                if (isDocked) {
+                    // During a reply he moves to a visible, central listening/thinking spot.
+                    buddyX = (maxX * 0.50f).coerceIn(8f, maxX)
+                    buddyY = (maxY * 0.20f).coerceIn(8f, maxY)
+                } else if (!draggingBuddy && !termHintVisible) {
                     while (true) {
-                        // Frequent little pet-like behaviors, staying close to his home corner.
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(1500L, 3000L))
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(900L, 1750L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
-                            val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky", "peek", "wiggle", "stretch", "bounce", "dance", "yawn", "tilt", "look", "playful", "shy", "happy", "surprised", "laugh", "wink").random()
+                            val action = listOf(
+                                "sniff", "explore", "alert", "groom", "rest", "curious",
+                                "binky", "peek", "wiggle", "stretch", "bounce", "dance",
+                                "yawn", "tilt", "look", "playful", "shy", "happy",
+                                "surprised", "laugh", "wink"
+                            ).random()
                             buddyGesture = action
 
-                            // Short explorations around the bottom-right home area only.
-                            val roamX = (maxX - 112f).coerceAtLeast(0f)
-                            val roamY = (maxY - 126f).coerceAtLeast(0f)
-                            val nextX = roamX + kotlin.random.Random.nextFloat() * (maxX - roamX).coerceAtLeast(0f)
-                            val nextY = roamY + kotlin.random.Random.nextFloat() * (maxY - roamY).coerceAtLeast(0f)
-                            if (action in listOf("explore", "sniff", "binky", "curious", "alert", "peek", "wiggle", "bounce", "dance", "playful", "look")) {
-                                buddyX = nextX
-                                buddyY = nextY
-                            }
+                            // Roam across the entire available viewport, with safe edge padding.
+                            val safeX = (maxX - 88f).coerceAtLeast(8f)
+                            val safeY = (maxY - 88f).coerceAtLeast(8f)
+                            buddyX = 8f + kotlin.random.Random.nextFloat() * (safeX - 8f).coerceAtLeast(0f)
+                            buddyY = 8f + kotlin.random.Random.nextFloat() * (safeY - 8f).coerceAtLeast(0f)
 
                             val actionDuration = when (action) {
-                                "binky" -> 1050L
-                                "explore" -> 1800L
-                                "sniff" -> 1450L
-                                "groom" -> 1750L
-                                "rest" -> 2300L
-                                "alert" -> 1200L
-                                "peek" -> 1000L
-                                "wiggle" -> 900L
-                                "stretch" -> 1900L
-                                "bounce" -> 950L
-                                "dance" -> 2100L
-                                "yawn" -> 1700L
-                                "tilt" -> 1200L
-                                "look" -> 1100L
-                                "playful" -> 1450L
-                                "shy" -> 1600L
-                                "happy" -> 1300L
-                                "surprised" -> 950L
-                                "laugh" -> 1250L
-                                "wink" -> 900L
-                                else -> 1500L
+                                "binky", "bounce" -> 1450L
+                                "explore" -> 2200L
+                                "sniff" -> 1900L
+                                "groom" -> 2200L
+                                "rest" -> 3000L
+                                "alert" -> 1550L
+                                "peek" -> 1450L
+                                "wiggle" -> 1250L
+                                "stretch" -> 2300L
+                                "dance" -> 2400L
+                                "yawn" -> 2100L
+                                "tilt", "look" -> 1600L
+                                "playful" -> 1900L
+                                "shy" -> 1900L
+                                "happy" -> 1700L
+                                "surprised" -> 1250L
+                                "laugh" -> 1700L
+                                "wink" -> 1250L
+                                else -> 1800L
                             }
 
-                            // Spontaneous remarks stay occasional and only appear in the buddy bubble.
                             if (messages.isNotEmpty() && buddyHint == null &&
-                                kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.24f else 0.08f) {
+                                kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.22f else 0.06f) {
                                 buddyHint = listOf(
                                     "О, что это у нас? 👀",
                                     "Погоди… хочу кое-что проверить.",
@@ -544,13 +544,13 @@ private fun ChatScreen(
                             onDragStart = { draggingBuddy = true },
                             onDragEnd = {
                                 draggingBuddy = false
-                                buddyX = maxX
-                                buddyY = (maxY - 8f).coerceAtLeast(8f)
+                                buddyX = buddyX.coerceIn(8f, maxX)
+                                buddyY = buddyY.coerceIn(8f, maxY)
                             },
                             onDragCancel = {
                                 draggingBuddy = false
-                                buddyX = maxX
-                                buddyY = (maxY - 8f).coerceAtLeast(8f)
+                                buddyX = buddyX.coerceIn(8f, maxX)
+                                buddyY = buddyY.coerceIn(8f, maxY)
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
@@ -987,6 +987,7 @@ private fun VoiceScreen(
     sending: Boolean,
     listening: Boolean,
     error: String,
+    voiceGender: String,
     onRecognized: (String) -> Unit,
     onListeningChanged: (Boolean) -> Unit,
     onListenError: (String) -> Unit,
@@ -1135,38 +1136,39 @@ private fun VoiceScreen(
         try {
             var audioFile: File? = null
             try {
-                audioFile = withContext(Dispatchers.IO) { requestNeuralVoice(context, reply) }
-                try {
-                    val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
-                        ?: throw IllegalStateException("Не удалось открыть WAV-аудио Piper.")
-                    activePlayer = player
+                for (speechChunk in splitSpeechText(reply, 180)) {
+                    if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
+                    audioFile = withContext(Dispatchers.IO) { requestNeuralVoice(context, speechChunk, voiceGender) }
                     try {
-                        kotlinx.coroutines.withTimeout(240000L) {
-                            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                                player.setOnCompletionListener {
-                                    if (continuation.isActive) continuation.resume(Unit)
-                                }
-                                player.setOnErrorListener { _, what, extra ->
-                                    if (continuation.isActive) {
-                                        continuation.resumeWith(Result.failure(
+                        val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
+                            ?: throw IllegalStateException("Не удалось открыть WAV-аудио Piper.")
+                        activePlayer = player
+                        try {
+                            kotlinx.coroutines.withTimeout(90000L) {
+                                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                                    player.setOnCompletionListener {
+                                        if (continuation.isActive) continuation.resume(Unit)
+                                    }
+                                    player.setOnErrorListener { _, what, extra ->
+                                        if (continuation.isActive) continuation.resumeWith(Result.failure(
                                             IllegalStateException("Ошибка WAV-плеера: $what/$extra")
                                         ))
+                                        true
                                     }
-                                    true
+                                    continuation.invokeOnCancellation {
+                                        try { player.pause() } catch (_: Exception) {}
+                                        try { player.stop() } catch (_: Exception) {}
+                                    }
+                                    player.start()
                                 }
-                                continuation.invokeOnCancellation {
-                                    try { player.pause() } catch (_: Exception) {}
-                                    try { player.stop() } catch (_: Exception) {}
-                                }
-                                player.start()
                             }
+                        } finally {
+                            if (activePlayer === player) activePlayer = null
+                            try { player.release() } catch (_: Exception) {}
                         }
                     } finally {
-                        if (activePlayer === player) activePlayer = null
-                        try { player.release() } catch (_: Exception) {}
+                        audioFile.delete()
                     }
-                } finally {
-                    audioFile.delete()
                 }
                 latestError("")
             } catch (e: CancellationException) {
@@ -1175,73 +1177,11 @@ private fun VoiceScreen(
                 if (playbackGeneration != thisPlayback) {
                     throw CancellationException("Playback interrupted")
                 }
-
-                // Piper is the primary voice. Android TTS is only an emergency fallback.
-                latestError("Нейроголос временно недоступен. Переключаюсь на резервный голос.")
-                var waitCount = 0
-                while (!ttsReady && waitCount < 80) {
-                    kotlinx.coroutines.delay(100)
-                    waitCount++
-                }
-                if (!ttsReady) {
-                    throw IllegalStateException(
-                        "Piper недоступен, а системный синтезатор речи не запустился."
-                    )
-                }
-
-                tts.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
+                throw IllegalStateException(
+                    "Не удалось получить голос Piper с сервера: " +
+                        (piperError.message ?: piperError.javaClass.simpleName),
+                    piperError
                 )
-                val languageResult = tts.setLanguage(Locale("ru", "RU"))
-                if (languageResult == TextToSpeech.LANG_MISSING_DATA) {
-                    throw IllegalStateException("На телефоне не установлены русские голосовые данные.")
-                }
-                if (languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    throw IllegalStateException("Системный синтезатор не поддерживает русский язык.")
-                }
-
-                tts.setSpeechRate(0.94f)
-                tts.setPitch(1.05f)
-                splitSpeechText(reply).forEachIndexed { index, chunk ->
-                    if (playbackGeneration != thisPlayback) {
-                        throw CancellationException("Playback interrupted")
-                    }
-                    kotlinx.coroutines.withTimeout(35000L) {
-                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                            val utteranceId = "flamer_fallback_${thisPlayback}_${index}"
-                            tts.setOnUtteranceProgressListener(
-                                object : android.speech.tts.UtteranceProgressListener() {
-                                    override fun onStart(utteranceId: String?) {}
-                                    override fun onDone(utteranceId: String?) {
-                                        if (continuation.isActive) continuation.resume(Unit)
-                                    }
-                                    override fun onError(utteranceId: String?) {
-                                        if (continuation.isActive) continuation.resumeWith(
-                                            Result.failure(IllegalStateException("Ошибка резервного синтеза речи."))
-                                        )
-                                    }
-                                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                                        if (continuation.isActive) continuation.resumeWith(
-                                            Result.failure(CancellationException("Озвучка остановлена."))
-                                        )
-                                    }
-                                }
-                            )
-                            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                            val result = tts.speak(chunk, queueMode, null, utteranceId)
-                            if (result == TextToSpeech.ERROR && continuation.isActive) {
-                                continuation.resumeWith(
-                                    Result.failure(IllegalStateException("Android отклонил запрос на озвучку."))
-                                )
-                            }
-                            continuation.invokeOnCancellation { tts.stop() }
-                        }
-                    }
-                }
-                latestError("")
             }
         } catch (e: CancellationException) {
             throw e
@@ -1399,7 +1339,7 @@ private fun findExplainableTerm(text: String): Pair<String, String>? {
         }
 }
 
-private fun splitSpeechText(source: String, maxLength: Int = 2800): List<String> {
+private fun splitSpeechText(source: String, maxLength: Int = 180): List<String> {
     val normalized = source.replace(Regex("\\s+"), " ").trim()
     if (normalized.length <= maxLength) return listOf(normalized)
     val chunks = mutableListOf<String>()
@@ -1427,7 +1367,7 @@ private fun ttsLanguageReady(context: Context) {
     // The fallback engine is configured when a reply needs to be spoken.
 }
 
-private suspend fun requestNeuralVoice(context: Context, text: String): File = withContext(Dispatchers.IO) {
+private suspend fun requestNeuralVoice(context: Context, text: String, voiceGender: String): File = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
@@ -1438,7 +1378,7 @@ private suspend fun requestNeuralVoice(context: Context, text: String): File = w
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
     try {
-        val body = JSONObject().put("text", text).toString()
+        val body = JSONObject().put("text", text).put("voice", voiceGender).toString()
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         if (status !in 200..299) {
@@ -1490,7 +1430,7 @@ private fun HistoryScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier = Modifier) {
+private fun SettingsScreen(modifier: Modifier = Modifier, voiceGender: String, onVoiceGenderChange: (String) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Настройки", color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
@@ -1498,6 +1438,23 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                 Text("FLAMER AI CORE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("Модель подключена через Groq", color = White, fontSize = 15.sp)
                 Text("flamer-ai-core.onrender.com", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("ГОЛОС ОГОНЬКА", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Выбери голос для голосового режима", color = White, fontSize = 14.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = { onVoiceGenderChange("female") }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (voiceGender == "female") Orange else Raised)) {
+                        Text("Женский")
+                    }
+                    Button(onClick = { onVoiceGenderChange("male") }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (voiceGender == "male") Orange else Raised)) {
+                        Text("Мужской")
+                    }
+                }
+                Text(if (voiceGender == "female") "Ирина · Piper neural" else "Денис · Piper neural", color = Muted, fontSize = 12.sp)
             }
         }
         Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {

@@ -10,11 +10,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Russian Piper neural voice and matching ONNX configuration.
+# Russian Piper neural voices: female Irina and male Denis.
 RUN mkdir -p /app/models \
     && curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx" -o /app/models/ru_RU-irina-medium.onnx \
-    && curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json" -o /app/models/ru_RU-irina-medium.onnx.json
-RUN python -c "import io, wave; from piper import PiperVoice; b=io.BytesIO(); w=wave.open(b, 'wb'); PiperVoice.load('/app/models/ru_RU-irina-medium.onnx').synthesize_wav('Привет! Я Фламер.', w); w.close(); assert len(b.getvalue()) > 44"
+    && curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json" -o /app/models/ru_RU-irina-medium.onnx.json \
+    && curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx" -o /app/models/ru_RU-denis-medium.onnx \
+    && curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json" -o /app/models/ru_RU-denis-medium.onnx.json
+
+RUN python - <<'PY'
+import io
+import wave
+from piper import PiperVoice
+
+for model in (
+    "/app/models/ru_RU-irina-medium.onnx",
+    "/app/models/ru_RU-denis-medium.onnx",
+):
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav_file:
+        PiperVoice.load(model).synthesize_wav("Привет! Я Фламер.", wav_file)
+    assert len(output.getvalue()) > 44, f"Empty audio from {model}"
+PY
 
 COPY app ./app
 
