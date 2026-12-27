@@ -62,7 +62,9 @@ internal val GESTURE_POSES = mapOf(
     "alert" to GesturePose(.08f,.30f,.92f,.30f),
     "groom" to GesturePose(.28f,.48f,.72f,.48f),
     "rest" to GesturePose(.18f,.84f,.82f,.84f),
-    "binky" to GesturePose(.015f,.16f,.985f,.16f)
+    "binky" to GesturePose(.015f,.16f,.985f,.16f),
+    "peek" to GesturePose(.12f,.31f,.90f,.64f),
+    "wiggle" to GesturePose(.03f,.42f,.97f,.61f)
 )
 
 private val GESTURE_RULES = listOf(
