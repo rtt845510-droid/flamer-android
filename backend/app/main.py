@@ -79,8 +79,8 @@ async def health():
         "provider": "groq",
         "model": MODEL,
         "vision_model": VISION_MODEL,
-        "tts_provider": "google-cloud" if os.getenv("GOOGLE_TTS_API_KEY") else "piper-fallback",
-        "tts_voice": os.getenv("GOOGLE_TTS_VOICE", "ru-RU-Wavenet-C") if os.getenv("GOOGLE_TTS_API_KEY") else Path(PIPER_MODEL).name,
+        "tts_provider": "piper",
+        "tts_voice": Path(PIPER_MODEL).name,
         "configured": bool(os.getenv("GROQ_API_KEY")),
     }
 
@@ -181,44 +181,6 @@ def _generate_piper_wav(text: str) -> bytes:
     return audio
 
 
-async def _generate_google_tts_wav(text: str, api_key: str) -> bytes:
-    voice_name = os.getenv("GOOGLE_TTS_VOICE", "ru-RU-Wavenet-C")
-    payload = {
-        "input": {"text": text},
-        "voice": {"languageCode": "ru-RU", "name": voice_name},
-        "audioConfig": {
-            "audioEncoding": "LINEAR16",
-            "speakingRate": 1.0,
-            "pitch": 0.0,
-            "volumeGainDb": 0.0,
-        },
-    }
-    async with httpx.AsyncClient(timeout=httpx.Timeout(75.0, connect=15.0)) as client:
-        response = await client.post(
-            "https://texttospeech.googleapis.com/v1/text:synthesize",
-            params={"key": api_key},
-            json=payload,
-        )
-        if response.status_code >= 400:
-            try:
-                error_message = response.json().get("error", {}).get("message", "Google Cloud TTS request failed")
-            except Exception:
-                error_message = "Google Cloud TTS request failed"
-            logger.error("Google Cloud TTS returned %s: %s", response.status_code, error_message[:240])
-            raise HTTPException(
-                status_code=502,
-                detail=f"Google Cloud TTS error ({response.status_code}): {error_message[:180]}",
-            )
-        try:
-            audio_content = response.json()["audioContent"]
-            audio = base64.b64decode(audio_content, validate=True)
-        except (KeyError, TypeError, ValueError, binascii.Error):
-            raise HTTPException(status_code=502, detail="Google Cloud TTS вернул аудио в неизвестном формате.")
-        if len(audio) < 44 or audio[:4] != b"RIFF":
-            raise HTTPException(status_code=502, detail="Google Cloud TTS вернул некорректный WAV-файл.")
-        return audio
-
-
 @app.post("/v1/voice")
 async def voice(request: VoiceRequest):
     text = request.text.strip()
@@ -227,20 +189,13 @@ async def voice(request: VoiceRequest):
     if len(text) > 4500:
         raise HTTPException(status_code=413, detail="Один запрос озвучки ограничен 4500 символами.")
 
-    google_key = os.getenv("GOOGLE_TTS_API_KEY")
     try:
-        if google_key:
-            audio = await _generate_google_tts_wav(text, google_key)
-            logger.info("Google Cloud TTS success: %s bytes, voice=%s", len(audio), os.getenv("GOOGLE_TTS_VOICE", "ru-RU-Wavenet-C"))
-            provider = "google-cloud"
-        else:
-            audio = await asyncio.to_thread(_generate_piper_wav, text)
-            logger.info("Piper fallback TTS success: %s bytes, model=%s", len(audio), PIPER_MODEL)
-            provider = "piper-fallback"
+        audio = await asyncio.to_thread(_generate_piper_wav, text)
+        logger.info("Piper TTS success: %s bytes, model=%s", len(audio), PIPER_MODEL)
         return Response(
             content=audio,
             media_type="audio/wav",
-            headers={"Cache-Control": "no-store", "X-FLAMER-TTS": provider},
+            headers={"Cache-Control": "no-store", "X-FLAMER-TTS": "piper"},
         )
     except asyncio.CancelledError:
         raise
