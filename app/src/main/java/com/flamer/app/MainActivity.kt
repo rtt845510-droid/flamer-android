@@ -340,29 +340,33 @@ private fun ChatScreen(
                     buddyX = maxX
                     buddyY = (maxY - 8f).coerceAtLeast(8f)
                     while (true) {
-                        // A pet-like idle loop: long pauses, then one purposeful action.
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(9000L, 17000L))
+                        // Keep the companion lively: short, varied pauses instead of long idle freezes.
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(2600L, 5200L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
                             val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky").random()
                             buddyGesture = action
-                            val safeBand = (maxX - 104f).coerceAtLeast(0f)
-                            val nextX = safeBand + kotlin.random.Random.nextFloat() * (maxX - safeBand).coerceAtLeast(0f)
-                            val nextY = 10f + kotlin.random.Random.nextFloat() * (maxY - 20f).coerceAtLeast(0f)
-                            if (action == "explore" || action == "sniff" || action == "binky") {
+
+                            // Roam across the whole available area, not just a tiny strip in the corner.
+                            val nextX = 8f + kotlin.random.Random.nextFloat() * (maxX - 16f).coerceAtLeast(0f)
+                            val nextY = 8f + kotlin.random.Random.nextFloat() * (maxY - 16f).coerceAtLeast(0f)
+                            if (action in listOf("explore", "sniff", "binky", "curious", "alert")) {
                                 buddyX = nextX
                                 buddyY = nextY
                             }
+
                             val actionDuration = when (action) {
-                                "binky" -> 1500L
-                                "explore" -> 3000L
-                                "groom" -> 2600L
-                                "rest" -> 5200L
-                                "alert" -> 1800L
-                                else -> 2300L
+                                "binky" -> 1200L
+                                "explore" -> 2200L
+                                "sniff" -> 1700L
+                                "groom" -> 2100L
+                                "rest" -> 3000L
+                                "alert" -> 1400L
+                                else -> 1800L
                             }
-                            // Spontaneous remarks are rare and only appear in the buddy bubble.
+
+                            // Spontaneous remarks stay occasional and only appear in the buddy bubble.
                             if (messages.isNotEmpty() && buddyHint == null &&
-                                kotlin.random.Random.nextFloat() < if (action == "curious" || action == "alert") 0.24f else 0.08f) {
+                                kotlin.random.Random.nextFloat() < if (action == "curious" || action == "alert") 0.20f else 0.05f) {
                                 buddyHint = listOf(
                                     "О, что это у нас? 👀",
                                     "Погоди… хочу кое-что проверить.",
@@ -374,9 +378,7 @@ private fun ChatScreen(
                             }
                             kotlinx.coroutines.delay(actionDuration)
                             if (!isDocked && !termHintVisible && !draggingBuddy) {
-                                buddyGesture = if (kotlin.random.Random.nextFloat() < 0.16f) "sleepy" else "calm"
-                                buddyX = maxX
-                                buddyY = (maxY - 8f).coerceAtLeast(8f)
+                                buddyGesture = if (kotlin.random.Random.nextFloat() < 0.10f) "sleepy" else "calm"
                             }
                         }
                     }
@@ -385,12 +387,12 @@ private fun ChatScreen(
 
             val animatedX by animateFloatAsState(
                 targetValue = buddyX.coerceIn(0f, maxX),
-                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1850 else 2600, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1200 else 1450, easing = FastOutSlowInEasing),
                 label = "flamer_roam_x"
             )
             val animatedY by animateFloatAsState(
                 targetValue = buddyY.coerceIn(0f, maxY),
-                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1850 else 2600, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1200 else 1450, easing = FastOutSlowInEasing),
                 label = "flamer_roam_y"
             )
 
