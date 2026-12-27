@@ -29,6 +29,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -232,67 +240,218 @@ private fun ChatScreen(
     val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
     var typingTarget by remember { mutableStateOf<String?>(null) }
     var typingText by remember { mutableStateOf("") }
+    var buddyGesture by remember { mutableStateOf("idle") }
+    var buddyHint by remember { mutableStateOf<String?>(null) }
+    var buddyX by remember { mutableFloatStateOf(-1f) }
+    var buddyY by remember { mutableFloatStateOf(-1f) }
+    var draggingBuddy by remember { mutableStateOf(false) }
+
     LaunchedEffect(lastAssistant) {
         if (lastAssistant != null) {
             typingTarget = lastAssistant
             typingText = ""
-            for (i in lastAssistant.indices) {
-                typingText = lastAssistant.substring(0, i + 1)
-                kotlinx.coroutines.delay(13)
+            var i = 0
+            while (i < lastAssistant.length) {
+                val next = (i + 2).coerceAtMost(lastAssistant.length)
+                typingText = lastAssistant.substring(0, next)
+                i = next
+                kotlinx.coroutines.delay(11)
             }
-        } else { typingTarget = null; typingText = "" }
+            kotlinx.coroutines.delay(220)
+            typingTarget = null
+            typingText = ""
+        } else {
+            typingTarget = null
+            typingText = ""
+        }
     }
+
+    val isTypingReply = typingTarget != null && typingTarget == lastAssistant && !sending
+    val isDocked = sending || isTypingReply
+
+    LaunchedEffect(sending, isTypingReply, lastAssistant) {
+        if (sending) {
+            val sequence = listOf("thinking", "thinking_hard", "searching", "analyze", "idea", "question", "reading", "focus")
+            var i = 0
+            while (true) {
+                buddyGesture = sequence[i % sequence.size]
+                i++
+                kotlinx.coroutines.delay(560)
+            }
+        } else if (isTypingReply) {
+            val sequence = (listOf("talking") + gestureSequenceForText(lastAssistant.orEmpty())).distinct()
+            var i = 0
+            while (true) {
+                buddyGesture = sequence[i % sequence.size]
+                i++
+                kotlinx.coroutines.delay(690)
+            }
+        } else {
+            buddyGesture = lastAssistant?.let { gestureForText(it) } ?: "idle"
+        }
+    }
+
+    LaunchedEffect(buddyHint) {
+        if (buddyHint != null) {
+            kotlinx.coroutines.delay(2300)
+            buddyHint = null
+            buddyGesture = lastAssistant?.let { gestureForText(it) } ?: "idle"
+        }
+    }
+
     Column(modifier.fillMaxSize().imePadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FlameBuddy(sending, Modifier.size(54.dp), if (sending) "thinking_hard" else lastAssistant?.let { gestureForText(it) } ?: if (draft.isNotBlank()) "listening" else "idle")
-            Spacer(Modifier.width(10.dp))
-            Text("FLAMER", color = White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+            Column {
+                Text("FLAMER", color = White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.4.sp)
+                Text("ТВОЙ ИИ-КОМПАНЬОН", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+            }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onNew) { Icon(Icons.Default.Add, "Новый чат", tint = White) }
         }
 
         val messages = chat?.messages.orEmpty()
-        if (messages.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FlameBuddy(false, Modifier.size(104.dp), "happy")
-                    Text("Привет. Я FLAMER.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                    Text("О чём поговорим?", color = Muted, fontSize = 15.sp)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val maxX = (maxWidth - 86.dp).value.coerceAtLeast(0f)
+            val maxY = (maxHeight - 86.dp).value.coerceAtLeast(0f)
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+            LaunchedEffect(maxX, maxY) {
+                if (buddyX < 0f || buddyY < 0f) {
+                    buddyX = maxX * 0.72f
+                    buddyY = maxY * 0.28f
+                } else {
+                    buddyX = buddyX.coerceIn(0f, maxX)
+                    buddyY = buddyY.coerceIn(0f, maxY)
                 }
             }
-        } else {
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(15.dp)
-            ) {
-                itemsIndexed(messages) { index, msg ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (msg.user) Arrangement.End else Arrangement.Start,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        if (!msg.user) {
-                            FlameBuddy(sending, Modifier.padding(top = 4.dp).size(38.dp), if (sending && index == messages.lastIndex) "thinking_hard" else gestureForText(msg.text))
-                            Spacer(Modifier.width(8.dp))
+
+            LaunchedEffect(isDocked, draggingBuddy, maxX, maxY) {
+                if (isDocked) {
+                    buddyX = maxX
+                    buddyY = 0f
+                } else if (!draggingBuddy) {
+                    while (true) {
+                        kotlinx.coroutines.delay(2400)
+                        buddyX = if (maxX > 0f) kotlin.random.Random.nextFloat() * maxX else 0f
+                        buddyY = if (maxY > 0f) kotlin.random.Random.nextFloat() * maxY else 0f
+                    }
+                }
+            }
+
+            val animatedX by animateFloatAsState(
+                targetValue = buddyX.coerceIn(0f, maxX),
+                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked) 520 else 1250, easing = FastOutSlowInEasing),
+                label = "flamer_roam_x"
+            )
+            val animatedY by animateFloatAsState(
+                targetValue = buddyY.coerceIn(0f, maxY),
+                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked) 520 else 1250, easing = FastOutSlowInEasing),
+                label = "flamer_roam_y"
+            )
+
+            if (messages.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("Привет. Я FLAMER.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Text("Коснись Огонька или напиши мне.", color = Muted, fontSize = 14.sp)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(17.dp),
+                    contentPadding = PaddingValues(bottom = 20.dp)
+                ) {
+                    itemsIndexed(messages) { index, msg ->
+                        if (msg.user) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Surface(
+                                    color = Color(0xFF282B31),
+                                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 5.dp)
+                                ) {
+                                    Text(msg.text, color = White, fontSize = 15.sp, lineHeight = 22.sp,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                                }
+                            }
+                        } else {
+                            Column(Modifier.fillMaxWidth().padding(end = 24.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("FLAMER", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("•", color = Muted, fontSize = 11.sp)
+                                    Text("  AI COMPANION", color = Muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+                                }
+                                Spacer(Modifier.height(7.dp))
+                                val shownText = if (index == messages.lastIndex && typingTarget == msg.text) typingText else msg.text
+                                MarkdownAssistantText(shownText)
+                            }
                         }
-                        Surface(
-                            color = if (msg.user) Color(0xFF303238) else Bg,
-                            shape = RoundedCornerShape(18.dp)
-                        ) {
-                            Text(if (index == messages.lastIndex && !msg.user && typingTarget == msg.text) typingText else msg.text, color = White, fontSize = 15.sp, lineHeight = 22.sp,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp))
+                    }
+                    if (sending) {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                                Text("Огонёк думает", color = Muted, fontSize = 13.sp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("•••", color = Orange, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
-                if (sending) {
-                    item { Row(verticalAlignment = Alignment.CenterVertically) {
-                        FlameBuddy(true, Modifier.size(29.dp), "thinking"); Spacer(Modifier.width(8.dp))
-                        Text("Думаю…", color = Muted, fontSize = 13.sp)
-                    } }
+                LaunchedEffect(messages.size, sending) {
+                    val lastIndex = messages.lastIndex + if (sending) 1 else 0
+                    if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
                 }
+            }
+
+            if (buddyHint != null) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp).zIndex(4f),
+                    color = Color(0xFF272A30),
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 8.dp
+                ) {
+                    Text(buddyHint!!, color = White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp))
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .offset(x = animatedX.dp, y = animatedY.dp)
+                    .size(82.dp)
+                    .zIndex(5f)
+                    .pointerInput(maxX, maxY) {
+                        detectDragGestures(
+                            onDragStart = { draggingBuddy = true },
+                            onDragEnd = { draggingBuddy = false },
+                            onDragCancel = { draggingBuddy = false },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                val dx = with(density) { dragAmount.x.toDp().value }
+                                val dy = with(density) { dragAmount.y.toDp().value }
+                                buddyX = (buddyX + dx).coerceIn(0f, maxX)
+                                buddyY = (buddyY + dy).coerceIn(0f, maxY)
+                            }
+                        )
+                    }
+                    .clickable {
+                        val lines = listOf(
+                            "Я здесь! Что будем делать?",
+                            "Поймал мой взгляд 😄",
+                            "Можешь перетащить меня куда угодно.",
+                            "Я слушаю. Давай задачу!",
+                            "Хочешь — просто поболтаем."
+                        )
+                        buddyHint = lines[kotlin.random.Random.nextInt(lines.size)]
+                        buddyGesture = "wave"
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                FlameBuddy(sending || isTypingReply, Modifier.fillMaxSize(), buddyGesture)
             }
         }
 
@@ -329,6 +488,87 @@ private fun ChatScreen(
         }
     }
 }
+
+@Composable
+private fun MarkdownAssistantText(raw: String) {
+    val lines = raw.replace("\r\n", "\n").split("\n")
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        var insideCode = false
+        lines.forEach { original ->
+            val line = original.trimEnd()
+            if (line.trim().startsWith(96.toChar().toString().repeat(3))) {
+                insideCode = !insideCode
+            } else if (insideCode) {
+                Surface(color = Color(0xFF1B1D22), shape = RoundedCornerShape(9.dp)) {
+                    Text(line.ifBlank { " " }, color = Color(0xFFFFC08F), fontSize = 13.sp, lineHeight = 19.sp,
+                        fontFamily = FontFamily.Monospace, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp))
+                }
+            } else when {
+                line.isBlank() -> Spacer(Modifier.height(3.dp))
+                line.startsWith("### ") -> Text(formatAssistantInline(line.removePrefix("### ")), color = White, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+                line.startsWith("## ") -> Text(formatAssistantInline(line.removePrefix("## ")), color = White, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
+                line.startsWith("# ") -> Text(formatAssistantInline(line.removePrefix("# ")), color = White, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold)
+                line.startsWith(">") -> Surface(color = Color(0xFF1B1D22), shape = RoundedCornerShape(9.dp)) {
+                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
+                        Box(Modifier.width(3.dp).height(28.dp).clip(CircleShape).background(Orange))
+                        Spacer(Modifier.width(9.dp))
+                        Text(formatAssistantInline(line.removePrefix(">").trim()), color = Color(0xFFD8DADE), fontSize = 14.sp, lineHeight = 21.sp)
+                    }
+                }
+                line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Text("•", color = Orange, fontSize = 17.sp, modifier = Modifier.padding(end = 9.dp))
+                    Text(formatAssistantInline(line.drop(2)), color = White, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.weight(1f))
+                }
+                else -> {
+                    val prefix = line.takeWhile { it.isDigit() || it == '.' || it == ')' }
+                    if (prefix.isNotBlank() && prefix.any { it.isDigit() } && prefix.length <= 5 && line.drop(prefix.length).startsWith(" ")) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                            Text(prefix, color = Orange, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 9.dp))
+                            Text(formatAssistantInline(line.drop(prefix.length).trimStart()), color = White, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.weight(1f))
+                        }
+                    } else {
+                        Text(formatAssistantInline(line), color = White, fontSize = 15.sp, lineHeight = 23.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatAssistantInline(source: String): AnnotatedString = buildAnnotatedString {
+    var index = 0
+    val codeMarker = 96.toChar().toString()
+    while (index < source.length) {
+        val marker = when {
+            source.startsWith("**", index) -> "**"
+            source.startsWith(codeMarker, index) -> codeMarker
+            source.startsWith("*", index) -> "*"
+            else -> null
+        }
+        if (marker == null) {
+            append(source[index])
+            index++
+        } else {
+            val end = source.indexOf(marker, index + marker.length)
+            if (end < 0) {
+                append(source[index])
+                index++
+            } else {
+                val style = when (marker) {
+                    "**" -> SpanStyle(fontWeight = FontWeight.Bold)
+                    codeMarker -> SpanStyle(fontFamily = FontFamily.Monospace, color = Color(0xFFFFC08F), background = Raised)
+                    else -> SpanStyle(fontStyle = FontStyle.Italic)
+                }
+                pushStyle(style)
+                append(source.substring(index + marker.length, end))
+                pop()
+                index = end + marker.length
+            }
+        }
+    }
+}
+
+
 
 @Composable
 private fun FlameBuddy(
@@ -476,12 +716,16 @@ private fun VoiceScreen(
     var active by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf(false) }
     var lastSpokenReply by remember { mutableStateOf("") }
+    var playbackGeneration by remember { mutableIntStateOf(0) }
+    var ttsReady by remember { mutableStateOf(false) }
     val latestActive by rememberUpdatedState(active)
     val latestSending by rememberUpdatedState(sending)
     val recognizer = remember(context) {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
-    val tts = remember(context) { TextToSpeech(context) {} }
+    val tts = remember(context) {
+        TextToSpeech(context) { status -> ttsReady = status == TextToSpeech.SUCCESS }
+    }
     val startListening = remember(recognizer) {
         {
             if (latestActive && !latestSending && recognizer != null) {
@@ -492,14 +736,37 @@ private fun VoiceScreen(
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 }
-                try { recognizer.startListening(intent); latestListening(true) }
-                catch (_: Exception) { latestError("Не удалось включить микрофон. Попробую ещё раз.") }
-            } else if (recognizer == null) latestError("На устройстве недоступно распознавание речи.")
+                try {
+                    recognizer.cancel()
+                    recognizer.startListening(intent)
+                    latestListening(true)
+                } catch (_: Exception) {
+                    latestError("Не удалось включить микрофон. Коснись Огонька ещё раз.")
+                }
+            } else if (recognizer == null) {
+                latestError("На устройстве недоступно распознавание речи.")
+            }
         }
     }
+
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) { active = true; latestError("") }
-        else latestError("Нужно разрешение на микрофон для голосового режима.")
+        if (granted) {
+            active = true
+            lastSpokenReply = reply
+            latestError("")
+        } else {
+            latestError("Нужно разрешение на микрофон для голосового режима.")
+        }
+    }
+
+    fun beginConversation() {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            active = true
+            lastSpokenReply = reply
+            latestError("")
+        } else {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     DisposableEffect(recognizer) {
@@ -513,7 +780,7 @@ private fun VoiceScreen(
                 latestListening(false)
                 if (latestActive && !latestSending && errorCode != SpeechRecognizer.ERROR_CLIENT) {
                     if (errorCode != SpeechRecognizer.ERROR_NO_MATCH && errorCode != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        latestError("Связь с микрофоном прервалась. Перезапускаю прослушивание…")
+                        latestError("Микрофон прервал запись. Перезапускаю прослушивание…")
                     }
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                         if (latestActive && !latestSending) startListening()
@@ -534,18 +801,23 @@ private fun VoiceScreen(
             override fun onPartialResults(partialResults: android.os.Bundle?) {}
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
         })
-        onDispose { recognizer?.cancel(); recognizer?.destroy() }
+        onDispose {
+            recognizer?.cancel()
+            recognizer?.destroy()
+        }
     }
 
-    LaunchedEffect(active, sending, reply) {
+    LaunchedEffect(active, sending, reply, playbackGeneration) {
         if (!active) {
             recognizer?.cancel()
             latestListening(false)
+            speaking = false
             return@LaunchedEffect
         }
         if (sending) {
             lastSpokenReply = ""
             recognizer?.cancel()
+            tts.stop()
             latestListening(false)
             return@LaunchedEffect
         }
@@ -556,52 +828,75 @@ private fun VoiceScreen(
             return@LaunchedEffect
         }
         if (reply == lastSpokenReply) {
-            kotlinx.coroutines.delay(250)
+            kotlinx.coroutines.delay(180)
             startListening()
             return@LaunchedEffect
         }
-        lastSpokenReply = reply
 
+        val thisPlayback = playbackGeneration
+        lastSpokenReply = reply
         recognizer?.cancel()
         latestListening(false)
         speaking = true
         try {
             val audioFile = withContext(Dispatchers.IO) { requestEdgeVoice(context, reply) }
             val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
-                ?: throw IllegalStateException("Не удалось открыть аудио")
+                ?: throw IllegalStateException("Сервер прислал MP3, но Android не смог его открыть.")
             try {
                 kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
                     player.setOnCompletionListener {
                         if (continuation.isActive) continuation.resume(Unit)
                     }
-                    player.setOnErrorListener { _, _, _ ->
-                        if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Ошибка воспроизведения")))
+                    player.setOnErrorListener { _, what, extra ->
+                        if (continuation.isActive) {
+                            continuation.resumeWith(Result.failure(IllegalStateException("Ошибка MP3-плеера: " + what + "/" + extra)))
+                        }
                         true
                     }
-                    continuation.invokeOnCancellation { try { player.stop() } catch (_: Exception) {} }
+                    continuation.invokeOnCancellation {
+                        try { player.pause() } catch (_: Exception) {}
+                        try { player.stop() } catch (_: Exception) {}
+                    }
                     player.start()
                 }
-            } finally { player.release(); audioFile.delete() }
+            } finally {
+                try { player.release() } catch (_: Exception) {}
+                audioFile.delete()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            latestError("Edge TTS недоступен: включаю системный голос.")
+            val reason = e.message ?: e.javaClass.simpleName
+            latestError("Живой голос временно недоступен: " + reason + ". Переключаюсь на голос телефона.")
+            var waitCount = 0
+            while (!ttsReady && waitCount < 40) {
+                kotlinx.coroutines.delay(100)
+                waitCount++
+            }
+            if (!ttsReady) throw IllegalStateException("Системный синтезатор речи не успел запуститься.")
+            val languageResult = tts.setLanguage(Locale("ru", "RU"))
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                throw IllegalStateException("На телефоне не установлен русский голосовой пакет.")
+            }
             kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                tts.language = Locale("ru", "RU")
                 tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
                     override fun onDone(utteranceId: String?) {
                         if (continuation.isActive) continuation.resume(Unit)
                     }
                     override fun onError(utteranceId: String?) {
-                        if (continuation.isActive) continuation.resume(Unit)
+                        if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Системный голос завершился с ошибкой.")))
                     }
                 })
-                tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_fallback")
+                val result = tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_fallback")
+                if (result == TextToSpeech.ERROR && continuation.isActive) {
+                    continuation.resumeWith(Result.failure(IllegalStateException("Телефон отклонил запрос на озвучку.")))
+                }
+                continuation.invokeOnCancellation { tts.stop() }
             }
         } finally {
             speaking = false
-            if (latestActive) {
+            if (latestActive && playbackGeneration == thisPlayback) {
                 kotlinx.coroutines.delay(350)
                 startListening()
             }
@@ -619,24 +914,44 @@ private fun VoiceScreen(
     ) {
         Text("FLAMER VOICE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
         Spacer(Modifier.height(8.dp))
-        Text(if (active) "Разговор без лишних нажатий" else "Голосовой разговор", color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text(if (active) "Разговор с Огоньком" else "Голосовой разговор", color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(20.dp))
-        FlameBuddy(sending || listening || speaking, Modifier.size(230.dp), when {
-            sending -> "thinking_hard"
-            speaking -> gestureForText(reply).let { if (it == "calm") "explaining" else it }
-            listening -> "listening"
-            active -> "greeting"
-            else -> "idle"
-        })
-        Spacer(Modifier.height(16.dp))
-        Text(when {
-            !active -> "Нажми «Начать разговор»"
-            listening -> "Слушаю тебя…"
-            sending -> "Думаю над ответом…"
-            speaking -> "Отвечаю голосом"
-            else -> "Я рядом. Говори."
-        }, color = if (listening) Orange else White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        FlameBuddy(
+            sending || listening || speaking,
+            Modifier.size(230.dp).clickable {
+                if (!active) {
+                    beginConversation()
+                } else if (speaking) {
+                    tts.stop()
+                    recognizer?.cancel()
+                    latestListening(false)
+                    playbackGeneration++
+                } else if (!sending && !listening) {
+                    startListening()
+                }
+            },
+            when {
+                sending -> "thinking_hard"
+                speaking -> "talking"
+                listening -> "listening"
+                active -> "greeting"
+                else -> "idle"
+            }
+        )
         Spacer(Modifier.height(12.dp))
+        Text(
+            when {
+                !active -> "Коснись Огонька, чтобы начать"
+                listening -> "Слушаю тебя…"
+                sending -> "Думаю над ответом…"
+                speaking -> "Говорю. Коснись меня, чтобы перебить"
+                else -> "Я рядом. Говори или коснись Огонька"
+            },
+            color = if (listening) Orange else White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(14.dp))
         Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("ТЫ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -650,32 +965,32 @@ private fun VoiceScreen(
         }
         if (error.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
-            Text(error, color = Color(0xFFFF8A75), fontSize = 12.sp)
+            Text(error, color = Color(0xFFFF8A75), fontSize = 12.sp, lineHeight = 17.sp)
         }
         Spacer(Modifier.height(14.dp))
         Button(
             onClick = {
                 if (active) {
                     active = false
-                    recognizer?.cancel()
+                    playbackGeneration++
                     tts.stop()
+                    recognizer?.cancel()
                     latestListening(false)
-                } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    lastSpokenReply = reply
-                    active = true
-                    latestError("")
-                } else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    beginConversation()
+                }
             },
-            enabled = !sending,
             colors = ButtonDefaults.buttonColors(containerColor = if (active) Color(0xFF3A3C43) else Orange)
         ) {
             Icon(if (active) Icons.Default.MicOff else Icons.Default.Mic, null)
             Spacer(Modifier.width(8.dp))
             Text(if (active) "Завершить разговор" else "Начать разговор")
         }
-        Text("После старта FLAMER сам слушает и отвечает", color = Muted, fontSize = 11.sp)
+        Text("Во время ответа коснись Огонька — он замолчит и снова начнёт слушать.", color = Muted, fontSize = 11.sp)
     }
 }
+
+
 
 private fun ttsLanguageReady(context: Context) {
     // The fallback engine is configured when a reply needs to be spoken.
@@ -687,7 +1002,7 @@ private suspend fun requestEdgeVoice(context: Context, text: String): File = wit
     val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 20000
-        readTimeout = 60000
+        readTimeout = 120000
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }

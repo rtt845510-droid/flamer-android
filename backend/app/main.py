@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import base64
 import binascii
 import os
@@ -10,6 +11,9 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("flamer.voice")
 
 APP_NAME = "FLAMER AI Core"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -44,7 +48,7 @@ class ChatResponse(BaseModel):
 
 
 class VoiceRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=4000)
+    text: str = Field(min_length=1, max_length=12000)
 
 
 app = FastAPI(title=APP_NAME, version="0.3.0")
@@ -140,20 +144,48 @@ async def chat(request: ChatRequest):
     return ChatResponse(reply=reply.strip(), model=data.get("model", selected_model))
 
 
-@app.post("/v1/voice")
-async def voice(request: VoiceRequest):
-    try:
-        communicator = edge_tts.Communicate(request.text.strip(), TTS_VOICE)
+async def _generate_edge_audio(text: str) -> bytes:
+    async def collect_audio() -> bytes:
+        communicator = edge_tts.Communicate(text, TTS_VOICE)
         audio = bytearray()
         async for chunk in communicator.stream():
             if chunk.get("type") == "audio":
                 audio.extend(chunk.get("data", b""))
         if not audio:
             raise RuntimeError("Edge TTS вернул пустой аудиопоток.")
+        return bytes(audio)
+
+    last_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            return await asyncio.wait_for(collect_audio(), timeout=90)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            last_error = exc
+            logger.warning("Edge TTS attempt %s/2 failed: %s: %s", attempt + 1, type(exc).__name__, str(exc)[:180])
+            if attempt == 0:
+                await asyncio.sleep(0.5)
+    assert last_error is not None
+    raise last_error
+
+
+@app.post("/v1/voice")
+async def voice(request: VoiceRequest):
+    try:
+        audio = await _generate_edge_audio(request.text.strip())
+        logger.info("Edge TTS success: %s bytes, voice=%s", len(audio), TTS_VOICE)
         return Response(
-            content=bytes(audio),
+            content=audio,
             media_type="audio/mpeg",
             headers={"Cache-Control": "no-store"},
         )
-    except Exception:
-        raise HTTPException(status_code=502, detail="Не удалось создать голосовой ответ. Попробуй ещё раз.")
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.exception("Edge TTS generation failed")
+        detail = f"Edge TTS не сработал: {type(exc).__name__}"
+        reason = str(exc).strip()
+        if reason:
+            detail += ": " + reason[:180]
+        raise HTTPException(status_code=502, detail=detail)

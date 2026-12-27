@@ -106,3 +106,20 @@ internal fun gestureForText(raw: String): String {
             else -> "calm"
         }
 }
+
+
+internal fun gestureSequenceForText(raw: String): List<String> {
+    val text = raw.lowercase()
+    val matches = GESTURE_RULES
+        .filter { (_, keys) -> keys.any { text.contains(it) } }
+        .map { it.first }
+        .distinct()
+    val fallback = when {
+        text.length > 700 -> listOf("explaining", "teach", "presenting", "count", "focus")
+        text.length > 260 -> listOf("presenting", "explaining", "idea", "pointing")
+        text.length > 90 -> listOf("teach", "explaining", "question")
+        text.contains("?") -> listOf("curious", "question", "listening")
+        else -> listOf("calm", "wave", "curious")
+    }
+    return (matches + fallback).distinct().take(7)
+}
