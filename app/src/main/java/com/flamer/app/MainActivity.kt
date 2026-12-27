@@ -130,6 +130,8 @@ private fun FlamerApp(context: Context) {
     var voiceSending by remember { mutableStateOf(false) }
     var voiceListening by remember { mutableStateOf(false) }
     var voiceError by remember { mutableStateOf("") }
+    val voicePrefs = remember { context.getSharedPreferences("flamer_voice_settings", Context.MODE_PRIVATE) }
+    var voiceGender by remember { mutableStateOf(voicePrefs.getString("voice_gender", "female") ?: "female") }
     var attachedImage by remember { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachedImage = it }
     var deleting by remember { mutableStateOf<String?>(null) }
@@ -198,7 +200,7 @@ private fun FlamerApp(context: Context) {
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
             2 -> VoiceScreen(
-                Modifier.padding(padding), voiceDraft, voiceReply, voiceSending, voiceListening, voiceError,
+                Modifier.padding(padding), voiceDraft, voiceReply, voiceSending, voiceListening, voiceError, voiceGender,
                 onRecognized = { voiceDraft = it; voiceError = "" },
                 onListeningChanged = { voiceListening = it },
                 onListenError = { voiceError = it; voiceListening = false },
@@ -213,7 +215,10 @@ private fun FlamerApp(context: Context) {
                     }
                 }
             )
-            else -> SettingsScreen(Modifier.padding(padding))
+            else -> SettingsScreen(Modifier.padding(padding), voiceGender) { selected ->
+                voiceGender = selected
+                voicePrefs.edit().putString("voice_gender", selected).apply()
+            }
         }
     }
 
@@ -982,6 +987,7 @@ private fun VoiceScreen(
     sending: Boolean,
     listening: Boolean,
     error: String,
+    voiceGender: String,
     onRecognized: (String) -> Unit,
     onListeningChanged: (Boolean) -> Unit,
     onListenError: (String) -> Unit,
@@ -1130,38 +1136,39 @@ private fun VoiceScreen(
         try {
             var audioFile: File? = null
             try {
-                audioFile = withContext(Dispatchers.IO) { requestNeuralVoice(context, reply) }
-                try {
-                    val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
-                        ?: throw IllegalStateException("Не удалось открыть WAV-аудио Piper.")
-                    activePlayer = player
+                for (speechChunk in splitSpeechText(reply, 180)) {
+                    if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
+                    audioFile = withContext(Dispatchers.IO) { requestNeuralVoice(context, speechChunk, voiceGender) }
                     try {
-                        kotlinx.coroutines.withTimeout(240000L) {
-                            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                                player.setOnCompletionListener {
-                                    if (continuation.isActive) continuation.resume(Unit)
-                                }
-                                player.setOnErrorListener { _, what, extra ->
-                                    if (continuation.isActive) {
-                                        continuation.resumeWith(Result.failure(
+                        val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
+                            ?: throw IllegalStateException("Не удалось открыть WAV-аудио Piper.")
+                        activePlayer = player
+                        try {
+                            kotlinx.coroutines.withTimeout(90000L) {
+                                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                                    player.setOnCompletionListener {
+                                        if (continuation.isActive) continuation.resume(Unit)
+                                    }
+                                    player.setOnErrorListener { _, what, extra ->
+                                        if (continuation.isActive) continuation.resumeWith(Result.failure(
                                             IllegalStateException("Ошибка WAV-плеера: $what/$extra")
                                         ))
+                                        true
                                     }
-                                    true
+                                    continuation.invokeOnCancellation {
+                                        try { player.pause() } catch (_: Exception) {}
+                                        try { player.stop() } catch (_: Exception) {}
+                                    }
+                                    player.start()
                                 }
-                                continuation.invokeOnCancellation {
-                                    try { player.pause() } catch (_: Exception) {}
-                                    try { player.stop() } catch (_: Exception) {}
-                                }
-                                player.start()
                             }
+                        } finally {
+                            if (activePlayer === player) activePlayer = null
+                            try { player.release() } catch (_: Exception) {}
                         }
                     } finally {
-                        if (activePlayer === player) activePlayer = null
-                        try { player.release() } catch (_: Exception) {}
+                        audioFile.delete()
                     }
-                } finally {
-                    audioFile.delete()
                 }
                 latestError("")
             } catch (e: CancellationException) {
@@ -1332,7 +1339,7 @@ private fun findExplainableTerm(text: String): Pair<String, String>? {
         }
 }
 
-private fun splitSpeechText(source: String, maxLength: Int = 2800): List<String> {
+private fun splitSpeechText(source: String, maxLength: Int = 180): List<String> {
     val normalized = source.replace(Regex("\\s+"), " ").trim()
     if (normalized.length <= maxLength) return listOf(normalized)
     val chunks = mutableListOf<String>()
@@ -1360,7 +1367,7 @@ private fun ttsLanguageReady(context: Context) {
     // The fallback engine is configured when a reply needs to be spoken.
 }
 
-private suspend fun requestNeuralVoice(context: Context, text: String): File = withContext(Dispatchers.IO) {
+private suspend fun requestNeuralVoice(context: Context, text: String, voiceGender: String): File = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
@@ -1371,7 +1378,7 @@ private suspend fun requestNeuralVoice(context: Context, text: String): File = w
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
     try {
-        val body = JSONObject().put("text", text).toString()
+        val body = JSONObject().put("text", text).put("voice", voiceGender).toString()
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         if (status !in 200..299) {
@@ -1423,7 +1430,7 @@ private fun HistoryScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier = Modifier) {
+private fun SettingsScreen(modifier: Modifier = Modifier, voiceGender: String, onVoiceGenderChange: (String) -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Настройки", color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
@@ -1431,6 +1438,23 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                 Text("FLAMER AI CORE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("Модель подключена через Groq", color = White, fontSize = 15.sp)
                 Text("flamer-ai-core.onrender.com", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("ГОЛОС ОГОНЬКА", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Выбери голос для голосового режима", color = White, fontSize = 14.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = { onVoiceGenderChange("female") }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (voiceGender == "female") Orange else Raised)) {
+                        Text("Женский")
+                    }
+                    Button(onClick = { onVoiceGenderChange("male") }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (voiceGender == "male") Orange else Raised)) {
+                        Text("Мужской")
+                    }
+                }
+                Text(if (voiceGender == "female") "Ирина · Piper neural" else "Денис · Piper neural", color = Muted, fontSize = 12.sp)
             }
         }
         Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {

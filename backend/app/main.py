@@ -24,7 +24,10 @@ APP_NAME = "FLAMER AI Core"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("FLAMER_MODEL", "openai/gpt-oss-120b")
 VISION_MODEL = os.getenv("FLAMER_VISION_MODEL", "qwen/qwen3.8-27b")
-PIPER_MODEL = os.getenv("FLAMER_PIPER_MODEL", "/app/models/ru_RU-irina-medium.onnx")
+PIPER_MODELS = {
+    "female": os.getenv("FLAMER_PIPER_FEMALE_MODEL", "/app/models/ru_RU-irina-medium.onnx"),
+    "male": os.getenv("FLAMER_PIPER_MALE_MODEL", "/app/models/ru_RU-denis-medium.onnx"),
+}
 _PIPER_LOCK = Lock()
 MAX_IMAGE_BYTES = 7 * 1024 * 1024
 
@@ -66,6 +69,7 @@ class ChatResponse(BaseModel):
 
 class VoiceRequest(BaseModel):
     text: str = Field(min_length=1, max_length=12000)
+    voice: Literal["female", "male"] = "female"
 
 
 app = FastAPI(title=APP_NAME, version="0.3.0")
@@ -80,7 +84,7 @@ async def health():
         "model": MODEL,
         "vision_model": VISION_MODEL,
         "tts_provider": "piper",
-        "tts_voice": Path(PIPER_MODEL).name,
+        "tts_voices": {key: Path(path).name for key, path in PIPER_MODELS.items()},
         "configured": bool(os.getenv("GROQ_API_KEY")),
     }
 
@@ -162,19 +166,20 @@ async def chat(request: ChatRequest):
     return ChatResponse(reply=reply.strip(), model=data.get("model", selected_model))
 
 
-@lru_cache(maxsize=1)
-def _load_piper_voice() -> PiperVoice:
-    model_path = Path(PIPER_MODEL)
+@lru_cache(maxsize=2)
+def _load_piper_voice(model_path_value: str) -> PiperVoice:
+    model_path = Path(model_path_value)
     if not model_path.is_file():
         raise RuntimeError(f"Файл голоса Piper не найден: {model_path}")
     return PiperVoice.load(str(model_path))
 
 
-def _generate_piper_wav(text: str) -> bytes:
+def _generate_piper_wav(text: str, voice_key: str) -> bytes:
+    model_path = PIPER_MODELS[voice_key]
     output = io.BytesIO()
     with _PIPER_LOCK:
         with wave.open(output, "wb") as wav_file:
-            _load_piper_voice().synthesize_wav(text, wav_file)
+            _load_piper_voice(model_path).synthesize_wav(text, wav_file)
     audio = output.getvalue()
     if len(audio) < 44:
         raise RuntimeError("Piper вернул пустой WAV-файл.")
@@ -190,8 +195,8 @@ async def voice(request: VoiceRequest):
         raise HTTPException(status_code=413, detail="Один запрос озвучки ограничен 4500 символами.")
 
     try:
-        audio = await asyncio.to_thread(_generate_piper_wav, text)
-        logger.info("Piper TTS success: %s bytes, model=%s", len(audio), PIPER_MODEL)
+        audio = await asyncio.to_thread(_generate_piper_wav, text, request.voice)
+        logger.info("Piper TTS success: %s bytes, voice=%s, model=%s", len(audio), request.voice, PIPER_MODELS[request.voice])
         return Response(
             content=audio,
             media_type="audio/wav",
