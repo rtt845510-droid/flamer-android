@@ -1,11 +1,16 @@
 import asyncio
+import io
+import wave
+import logging
+from functools import lru_cache
+from pathlib import Path
 import base64
 import binascii
 import os
 import re
 from typing import Literal
 
-import edge_tts
+from piper import PiperVoice
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
@@ -15,7 +20,8 @@ APP_NAME = "FLAMER AI Core"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("FLAMER_MODEL", "openai/gpt-oss-120b")
 VISION_MODEL = os.getenv("FLAMER_VISION_MODEL", "qwen/qwen3.8-27b")
-TTS_VOICE = os.getenv("FLAMER_TTS_VOICE", "ru-RU-DmitryNeural")
+PIPER_MODEL = os.getenv("FLAMER_PIPER_MODEL", "/app/models/ru_RU-irina-medium.onnx")
+logger = logging.getLogger("flamer.voice")
 MAX_IMAGE_BYTES = 7 * 1024 * 1024
 
 SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компаньон пользователя.
@@ -58,7 +64,8 @@ async def health():
         "provider": "groq",
         "model": MODEL,
         "vision_model": VISION_MODEL,
-        "tts_voice": TTS_VOICE,
+        "tts_provider": "piper",
+        "tts_voice": Path(PIPER_MODEL).name,
         "configured": bool(os.getenv("GROQ_API_KEY")),
     }
 
@@ -140,20 +147,34 @@ async def chat(request: ChatRequest):
     return ChatResponse(reply=reply.strip(), model=data.get("model", selected_model))
 
 
+@lru_cache(maxsize=1)
+def _load_piper_voice() -> PiperVoice:
+    model_path = Path(PIPER_MODEL)
+    if not model_path.is_file():
+        raise RuntimeError(f"Файл голоса Piper не найден: {model_path}")
+    return PiperVoice.load(str(model_path))
+
+
+def _generate_piper_wav(text: str) -> bytes:
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav_file:
+        _load_piper_voice().synthesize_wav(text, wav_file)
+    audio = output.getvalue()
+    if len(audio) < 44:
+        raise RuntimeError("Piper вернул пустой WAV-файл.")
+    return audio
+
+
 @app.post("/v1/voice")
 async def voice(request: VoiceRequest):
     try:
-        communicator = edge_tts.Communicate(request.text.strip(), TTS_VOICE)
-        audio = bytearray()
-        async for chunk in communicator.stream():
-            if chunk.get("type") == "audio":
-                audio.extend(chunk.get("data", b""))
-        if not audio:
-            raise RuntimeError("Edge TTS вернул пустой аудиопоток.")
-        return Response(
-            content=bytes(audio),
-            media_type="audio/mpeg",
-            headers={"Cache-Control": "no-store"},
-        )
-    except Exception:
-        raise HTTPException(status_code=502, detail="Не удалось создать голосовой ответ. Попробуй ещё раз.")
+        audio = await asyncio.to_thread(_generate_piper_wav, request.text.strip())
+        logger.info("Piper TTS success: %s bytes, model=%s", len(audio), PIPER_MODEL)
+        return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        logger.exception("Piper TTS generation failed")
+        detail = f"Piper TTS не сработал: {type(exc).__name__}"
+        reason = str(exc).strip()
+        if reason:
+            detail += ": " + reason[:180]
+        raise HTTPException(status_code=502, detail=detail)
