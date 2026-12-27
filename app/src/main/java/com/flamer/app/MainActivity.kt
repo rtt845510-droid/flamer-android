@@ -1170,73 +1170,11 @@ private fun VoiceScreen(
                 if (playbackGeneration != thisPlayback) {
                     throw CancellationException("Playback interrupted")
                 }
-
-                // Piper is the primary voice. Android TTS is only an emergency fallback.
-                latestError("Нейроголос временно недоступен. Переключаюсь на резервный голос.")
-                var waitCount = 0
-                while (!ttsReady && waitCount < 80) {
-                    kotlinx.coroutines.delay(100)
-                    waitCount++
-                }
-                if (!ttsReady) {
-                    throw IllegalStateException(
-                        "Piper недоступен, а системный синтезатор речи не запустился."
-                    )
-                }
-
-                tts.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
+                throw IllegalStateException(
+                    "Не удалось получить голос Piper с сервера: " +
+                        (piperError.message ?: piperError.javaClass.simpleName),
+                    piperError
                 )
-                val languageResult = tts.setLanguage(Locale("ru", "RU"))
-                if (languageResult == TextToSpeech.LANG_MISSING_DATA) {
-                    throw IllegalStateException("На телефоне не установлены русские голосовые данные.")
-                }
-                if (languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    throw IllegalStateException("Системный синтезатор не поддерживает русский язык.")
-                }
-
-                tts.setSpeechRate(0.94f)
-                tts.setPitch(1.05f)
-                splitSpeechText(reply).forEachIndexed { index, chunk ->
-                    if (playbackGeneration != thisPlayback) {
-                        throw CancellationException("Playback interrupted")
-                    }
-                    kotlinx.coroutines.withTimeout(35000L) {
-                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                            val utteranceId = "flamer_fallback_${thisPlayback}_${index}"
-                            tts.setOnUtteranceProgressListener(
-                                object : android.speech.tts.UtteranceProgressListener() {
-                                    override fun onStart(utteranceId: String?) {}
-                                    override fun onDone(utteranceId: String?) {
-                                        if (continuation.isActive) continuation.resume(Unit)
-                                    }
-                                    override fun onError(utteranceId: String?) {
-                                        if (continuation.isActive) continuation.resumeWith(
-                                            Result.failure(IllegalStateException("Ошибка резервного синтеза речи."))
-                                        )
-                                    }
-                                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                                        if (continuation.isActive) continuation.resumeWith(
-                                            Result.failure(CancellationException("Озвучка остановлена."))
-                                        )
-                                    }
-                                }
-                            )
-                            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                            val result = tts.speak(chunk, queueMode, null, utteranceId)
-                            if (result == TextToSpeech.ERROR && continuation.isActive) {
-                                continuation.resumeWith(
-                                    Result.failure(IllegalStateException("Android отклонил запрос на озвучку."))
-                                )
-                            }
-                            continuation.invokeOnCancellation { tts.stop() }
-                        }
-                    }
-                }
-                latestError("")
             }
         } catch (e: CancellationException) {
             throw e
