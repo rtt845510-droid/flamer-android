@@ -1190,7 +1190,6 @@ private fun VoiceScreen(
         } catch (e: Exception) {
             if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
             latestError("Не удалось озвучить ответ: " + (e.message ?: e.javaClass.simpleName))
-        }
         } finally {
             speaking = false
             if (latestActive && playbackGeneration == thisPlayback) {
