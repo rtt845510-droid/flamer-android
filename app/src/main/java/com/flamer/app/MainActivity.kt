@@ -1125,64 +1125,107 @@ private fun VoiceScreen(
         speaking = true
         latestError("")
         try {
-            // Voice playback is local and does not depend on the unstable Edge TTS server.
-            var waitCount = 0
-            while (!ttsReady && waitCount < 80) {
-                kotlinx.coroutines.delay(100)
-                waitCount++
-            }
-            if (!ttsReady) {
-                throw IllegalStateException("Системный синтезатор речи не запустился. Проверь движок «Преобразование текста в речь» в настройках Android.")
-            }
-
-            tts.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            val languageResult = tts.setLanguage(Locale("ru", "RU"))
-            if (languageResult == TextToSpeech.LANG_MISSING_DATA) {
-                throw IllegalStateException("На телефоне нет русских голосовых данных. Установи русский язык в настройках синтезатора речи.")
-            }
-            if (languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                throw IllegalStateException("Выбранный на телефоне движок не поддерживает русский язык. Выбери Google Speech Services или другой русский TTS-голос.")
-            }
-
-            tts.setSpeechRate(0.94f)
-            tts.setPitch(1.05f)
-            val speechChunks = splitSpeechText(reply)
-            speechChunks.forEachIndexed { index, chunk ->
+            // Piper neural voice is primary; Android TTS is only the emergency fallback.
+            val speechChunks = splitSpeechText(reply, 900)
+            for ((index, chunk) in speechChunks.withIndex()) {
                 if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
-                kotlinx.coroutines.withTimeout(35000L) {
-                    kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                        val utteranceId = "flamer_local_voice_${thisPlayback}_${index}"
-                        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                            override fun onStart(utteranceId: String?) {}
-                            override fun onDone(utteranceId: String?) {
+                var playedWithPiper = false
+                var audioFile: File? = null
+                try {
+                    audioFile = requestEdgeVoice(context, chunk)
+                    kotlinx.coroutines.withTimeout(120000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                            val player = MediaPlayer()
+                            activePlayer = player
+                            player.setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                            player.setOnPreparedListener { prepared ->
+                                if (playbackGeneration == thisPlayback && continuation.isActive) prepared.start()
+                                else {
+                                    try { prepared.release() } catch (_: Exception) {}
+                                    if (continuation.isActive) continuation.resumeWith(Result.failure(CancellationException("Playback interrupted")))
+                                }
+                            }
+                            player.setOnCompletionListener { completed ->
+                                try { completed.release() } catch (_: Exception) {}
+                                activePlayer = null
                                 if (continuation.isActive) continuation.resume(Unit)
                             }
-                            override fun onError(utteranceId: String?) {
+                            player.setOnErrorListener { failed, what, extra ->
+                                try { failed.release() } catch (_: Exception) {}
+                                activePlayer = null
                                 if (continuation.isActive) continuation.resumeWith(Result.failure(
-                                    IllegalStateException("Системный голос не смог произнести фрагмент ${index + 1}.")
+                                    IllegalStateException("Piper audio playback failed ($what/$extra)")
                                 ))
+                                true
                             }
-                            override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                                if (continuation.isActive) continuation.resumeWith(Result.failure(
-                                    CancellationException("Озвучка остановлена.")
-                                ))
+                            try {
+                                player.setDataSource(audioFile!!.absolutePath)
+                                player.prepareAsync()
+                            } catch (error: Exception) {
+                                try { player.release() } catch (_: Exception) {}
+                                activePlayer = null
+                                if (continuation.isActive) continuation.resumeWith(Result.failure(error))
                             }
-                        })
-                        val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                        val result = tts.speak(chunk, queueMode, null, utteranceId)
-                        if (result == TextToSpeech.ERROR && continuation.isActive) {
-                            continuation.resumeWith(Result.failure(
-                                IllegalStateException("Android отклонил запуск синтеза речи.")
-                            ))
+                            continuation.invokeOnCancellation {
+                                try { player.stop() } catch (_: Exception) {}
+                                try { player.release() } catch (_: Exception) {}
+                                activePlayer = null
+                            }
                         }
-                        continuation.invokeOnCancellation { tts.stop() }
                     }
+                    playedWithPiper = true
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    latestError("Piper временно недоступен — использую резервный голос Android.")
+                    if (!ttsReady) {
+                        var waitCount = 0
+                        while (!ttsReady && waitCount < 50) {
+                            kotlinx.coroutines.delay(100)
+                            waitCount++
+                        }
+                    }
+                    if (!ttsReady) throw IllegalStateException("Не запустился ни Piper, ни резервный синтезатор Android.")
+                    val languageResult = tts.setLanguage(Locale("ru", "RU"))
+                    if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        throw IllegalStateException("На устройстве не установлены русские голосовые данные.")
+                    }
+                    tts.setSpeechRate(0.94f)
+                    tts.setPitch(1.05f)
+                    kotlinx.coroutines.withTimeout(35000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                            val utteranceId = "flamer_android_fallback_${thisPlayback}_${index}"
+                            tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                                override fun onStart(utteranceId: String?) {}
+                                override fun onDone(utteranceId: String?) {
+                                    if (continuation.isActive) continuation.resume(Unit)
+                                }
+                                override fun onError(utteranceId: String?) {
+                                    if (continuation.isActive) continuation.resumeWith(Result.failure(
+                                        IllegalStateException("Резервный голос Android не смог произнести фрагмент.")
+                                    ))
+                                }
+                                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                                    if (continuation.isActive) continuation.resumeWith(Result.failure(CancellationException("Озвучка остановлена.")))
+                                }
+                            })
+                            val result = tts.speak(chunk, if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, utteranceId)
+                            if (result == TextToSpeech.ERROR && continuation.isActive) {
+                                continuation.resumeWith(Result.failure(IllegalStateException("Android отклонил запуск синтеза речи.")))
+                            }
+                            continuation.invokeOnCancellation { tts.stop() }
+                        }
+                    }
+                } finally {
+                    try { audioFile?.delete() } catch (_: Exception) {}
+                    if (activePlayer?.isPlaying == false) activePlayer = null
                 }
+                if (playedWithPiper) latestError("")
             }
             latestError("")
         } catch (e: CancellationException) {
@@ -1387,7 +1430,7 @@ private suspend fun requestEdgeVoice(context: Context, text: String): File = wit
         }
         val bytes = connection.inputStream.use { it.readBytes() }
         if (bytes.isEmpty()) throw IllegalStateException("Сервер вернул пустое аудио.")
-        File.createTempFile("flamer_voice_", ".mp3", context.cacheDir).also { it.writeBytes(bytes) }
+        File.createTempFile("flamer_voice_", ".wav", context.cacheDir).also { it.writeBytes(bytes) }
     } finally { connection.disconnect() }
 }
 
