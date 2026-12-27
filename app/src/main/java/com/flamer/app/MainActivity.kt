@@ -340,29 +340,43 @@ private fun ChatScreen(
                     buddyX = maxX
                     buddyY = (maxY - 8f).coerceAtLeast(8f)
                     while (true) {
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(14000L, 22000L))
+                        // A pet-like idle loop: long pauses, then one purposeful action.
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(9000L, 17000L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
-                            val minSafeX = (maxX - 42f).coerceAtLeast(0f)
-                            val nextX = minSafeX + kotlin.random.Random.nextFloat() * (maxX - minSafeX).coerceAtLeast(0f)
-                            val nextY = 12f + kotlin.random.Random.nextFloat() * (maxY - 24f).coerceAtLeast(0f)
-                            buddyX = nextX
-                            buddyY = nextY
-                            buddyGesture = listOf("curious", "idea", "question", "look", "wave").random()
-                            if (messages.isNotEmpty() && buddyHint == null && kotlin.random.Random.nextFloat() < 0.35f) {
+                            val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky").random()
+                            buddyGesture = action
+                            val safeBand = (maxX - 104f).coerceAtLeast(0f)
+                            val nextX = safeBand + kotlin.random.Random.nextFloat() * (maxX - safeBand).coerceAtLeast(0f)
+                            val nextY = 10f + kotlin.random.Random.nextFloat() * (maxY - 20f).coerceAtLeast(0f)
+                            if (action == "explore" || action == "sniff" || action == "binky") {
+                                buddyX = nextX
+                                buddyY = nextY
+                            }
+                            val actionDuration = when (action) {
+                                "binky" -> 1500L
+                                "explore" -> 3000L
+                                "groom" -> 2600L
+                                "rest" -> 5200L
+                                "alert" -> 1800L
+                                else -> 2300L
+                            }
+                            // Spontaneous remarks are rare and only appear in the buddy bubble.
+                            if (messages.isNotEmpty() && buddyHint == null &&
+                                kotlin.random.Random.nextFloat() < if (action == "curious" || action == "alert") 0.24f else 0.08f) {
                                 buddyHint = listOf(
-                                    "О, интересная мысль. Продолжай!",
-                                    "Хм… кажется, тут есть любопытная деталь.",
-                                    "А давай копнём чуть глубже? 👀",
-                                    "У меня появилась одна идея!",
-                                    "Я внимательно слежу за нашей мыслью.",
-                                    "О, вот это уже интересно!"
+                                    "О, что это у нас? 👀",
+                                    "Погоди… хочу кое-что проверить.",
+                                    "Кажется, я заметил интересную штуку!",
+                                    "Хм. Любопытно получается.",
+                                    "Так-так, дай-ка посмотрю поближе.",
+                                    "У меня тут появилась мысль!"
                                 ).random()
                             }
-                            kotlinx.coroutines.delay(3600L)
+                            kotlinx.coroutines.delay(actionDuration)
                             if (!isDocked && !termHintVisible && !draggingBuddy) {
+                                buddyGesture = if (kotlin.random.Random.nextFloat() < 0.16f) "sleepy" else "calm"
                                 buddyX = maxX
                                 buddyY = (maxY - 8f).coerceAtLeast(8f)
-                                buddyGesture = "calm"
                             }
                         }
                     }
