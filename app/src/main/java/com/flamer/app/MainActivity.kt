@@ -390,7 +390,7 @@ private fun ChatScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(start = 17.dp, end = 130.dp, top = 10.dp, bottom = 10.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(17.dp),
                     contentPadding = PaddingValues(top = if (isDocked || termHintVisible) 142.dp else 12.dp, bottom = 22.dp)
                 ) {
@@ -476,13 +476,35 @@ private fun ChatScreen(
             }
 
             if (buddyHint != null) {
-                Surface(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp).zIndex(4f),
-                    color = Color(0xFF272A30),
-                    shape = RoundedCornerShape(18.dp),
-                    shadowElevation = 8.dp
+                val bubbleX = (animatedX - 138f).coerceAtLeast(4f)
+                val bubbleY = (animatedY - 78f).coerceAtLeast(4f)
+                Box(
+                    modifier = Modifier
+                        .offset(x = bubbleX.dp, y = bubbleY.dp)
+                        .widthIn(max = 224.dp)
+                        .zIndex(6f)
                 ) {
-                    Text(buddyHint!!, color = White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp))
+                    Surface(
+                        color = Color(0xFF292B32),
+                        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp),
+                        shadowElevation = 8.dp
+                    ) {
+                        Text(
+                            buddyHint!!,
+                            color = White,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-9).dp, y = 4.dp)
+                            .size(11.dp)
+                            .graphicsLayer { rotationZ = 45f }
+                            .background(Color(0xFF292B32))
+                    )
                 }
             }
 
