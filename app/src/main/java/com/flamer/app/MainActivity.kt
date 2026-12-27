@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.media.MediaPlayer
+import android.media.AudioAttributes
 import android.util.Base64
 import java.io.File
 import android.speech.RecognizerIntent
@@ -344,7 +345,7 @@ private fun ChatScreen(
                         // Frequent little pet-like behaviors, staying close to his home corner.
                         kotlinx.coroutines.delay(kotlin.random.Random.nextLong(1500L, 3000L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
-                            val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky", "peek", "wiggle").random()
+                            val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky", "peek", "wiggle", "stretch", "bounce", "dance", "yawn", "tilt", "look", "playful", "shy", "happy", "surprised", "laugh", "wink").random()
                             buddyGesture = action
 
                             // Short explorations around the bottom-right home area only.
@@ -352,7 +353,7 @@ private fun ChatScreen(
                             val roamY = (maxY - 126f).coerceAtLeast(0f)
                             val nextX = roamX + kotlin.random.Random.nextFloat() * (maxX - roamX).coerceAtLeast(0f)
                             val nextY = roamY + kotlin.random.Random.nextFloat() * (maxY - roamY).coerceAtLeast(0f)
-                            if (action in listOf("explore", "sniff", "binky", "curious", "alert", "peek", "wiggle")) {
+                            if (action in listOf("explore", "sniff", "binky", "curious", "alert", "peek", "wiggle", "bounce", "dance", "playful", "look")) {
                                 buddyX = nextX
                                 buddyY = nextY
                             }
@@ -366,12 +367,24 @@ private fun ChatScreen(
                                 "alert" -> 1200L
                                 "peek" -> 1000L
                                 "wiggle" -> 900L
+                                "stretch" -> 1900L
+                                "bounce" -> 950L
+                                "dance" -> 2100L
+                                "yawn" -> 1700L
+                                "tilt" -> 1200L
+                                "look" -> 1100L
+                                "playful" -> 1450L
+                                "shy" -> 1600L
+                                "happy" -> 1300L
+                                "surprised" -> 950L
+                                "laugh" -> 1250L
+                                "wink" -> 900L
                                 else -> 1500L
                             }
 
                             // Spontaneous remarks stay occasional and only appear in the buddy bubble.
                             if (messages.isNotEmpty() && buddyHint == null &&
-                                kotlin.random.Random.nextFloat() < if (action == "curious" || action == "alert") 0.20f else 0.05f) {
+                                kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.24f else 0.08f) {
                                 buddyHint = listOf(
                                     "О, что это у нас? 👀",
                                     "Погоди… хочу кое-что проверить.",
@@ -1147,23 +1160,35 @@ private fun VoiceScreen(
                 if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
                     throw IllegalStateException("На телефоне не установлен русский голосовой пакет.")
                 }
+                tts.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
                 tts.setSpeechRate(0.96f)
-                kotlinx.coroutines.withTimeout(60000L) {
-                    kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                            override fun onStart(utteranceId: String?) {}
-                            override fun onDone(utteranceId: String?) {
-                                if (continuation.isActive) continuation.resume(Unit)
+                tts.setPitch(1.04f)
+                val speechChunks = splitSpeechText(reply)
+                speechChunks.forEachIndexed { index, chunk ->
+                    kotlinx.coroutines.withTimeout(45000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                            val utteranceId = "flamer_voice_fallback_$index"
+                            tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                                override fun onStart(utteranceId: String?) {}
+                                override fun onDone(utteranceId: String?) {
+                                    if (continuation.isActive) continuation.resume(Unit)
+                                }
+                                override fun onError(utteranceId: String?) {
+                                    if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Системный голос завершился с ошибкой.")))
+                                }
+                            })
+                            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                            val result = tts.speak(chunk, queueMode, null, utteranceId)
+                            if (result == TextToSpeech.ERROR && continuation.isActive) {
+                                continuation.resumeWith(Result.failure(IllegalStateException("Телефон отклонил фрагмент озвучки №${index + 1}.")))
                             }
-                            override fun onError(utteranceId: String?) {
-                                if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Системный голос завершился с ошибкой.")))
-                            }
-                        })
-                        val result = tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_fallback")
-                        if (result == TextToSpeech.ERROR && continuation.isActive) {
-                            continuation.resumeWith(Result.failure(IllegalStateException("Телефон отклонил запрос на озвучку.")))
+                            continuation.invokeOnCancellation { tts.stop() }
                         }
-                        continuation.invokeOnCancellation { tts.stop() }
                     }
                 }
                 latestError("")
@@ -1319,6 +1344,30 @@ private fun findExplainableTerm(text: String): Pair<String, String>? {
                 leftOk && rightOk
             }
         }
+}
+
+private fun splitSpeechText(source: String, maxLength: Int = 2800): List<String> {
+    val normalized = source.replace(Regex("\\s+"), " ").trim()
+    if (normalized.length <= maxLength) return listOf(normalized)
+    val chunks = mutableListOf<String>()
+    var remaining = normalized
+    while (remaining.length > maxLength) {
+        var cut = remaining.lastIndexOf(' ', maxLength)
+        if (cut < maxLength / 2) cut = maxLength
+        else {
+            val sentenceCut = maxOf(
+                remaining.lastIndexOf('.', cut),
+                remaining.lastIndexOf('!', cut),
+                remaining.lastIndexOf('?', cut),
+                remaining.lastIndexOf(';', cut)
+            )
+            if (sentenceCut > maxLength / 2) cut = sentenceCut + 1
+        }
+        chunks += remaining.substring(0, cut).trim()
+        remaining = remaining.substring(cut).trim()
+    }
+    if (remaining.isNotBlank()) chunks += remaining
+    return chunks
 }
 
 private fun ttsLanguageReady(context: Context) {
