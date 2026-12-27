@@ -1125,86 +1125,72 @@ private fun VoiceScreen(
         speaking = true
         latestError("")
         try {
-            val audioFile = withContext(Dispatchers.IO) { requestEdgeVoice(context, reply) }
-            if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
-            val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
-                ?: throw IllegalStateException("Сервер прислал MP3, но Android не смог его открыть.")
-            activePlayer = player
-            try {
-                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                    player.setOnCompletionListener {
-                        if (continuation.isActive) continuation.resume(Unit)
-                    }
-                    player.setOnErrorListener { _, what, extra ->
-                        if (continuation.isActive) {
-                            continuation.resumeWith(Result.failure(IllegalStateException("Ошибка MP3-плеера: " + what + "/" + extra)))
-                        }
-                        true
-                    }
-                    continuation.invokeOnCancellation {
-                        try { player.pause() } catch (_: Exception) {}
-                        try { player.stop() } catch (_: Exception) {}
-                    }
-                    player.start()
-                }
-            } finally {
-                if (activePlayer === player) activePlayer = null
-                try { player.release() } catch (_: Exception) {}
-                audioFile.delete()
+            // Voice playback is local and does not depend on the unstable Edge TTS server.
+            var waitCount = 0
+            while (!ttsReady && waitCount < 80) {
+                kotlinx.coroutines.delay(100)
+                waitCount++
             }
+            if (!ttsReady) {
+                throw IllegalStateException("Системный синтезатор речи не запустился. Проверь движок «Преобразование текста в речь» в настройках Android.")
+            }
+
+            tts.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            val languageResult = tts.setLanguage(Locale("ru", "RU"))
+            if (languageResult == TextToSpeech.LANG_MISSING_DATA) {
+                throw IllegalStateException("На телефоне нет русских голосовых данных. Установи русский язык в настройках синтезатора речи.")
+            }
+            if (languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                throw IllegalStateException("Выбранный на телефоне движок не поддерживает русский язык. Выбери Google Speech Services или другой русский TTS-голос.")
+            }
+
+            tts.setSpeechRate(0.94f)
+            tts.setPitch(1.05f)
+            val speechChunks = splitSpeechText(reply)
+            speechChunks.forEachIndexed { index, chunk ->
+                if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
+                kotlinx.coroutines.withTimeout(35000L) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                        val utteranceId = "flamer_local_voice_${thisPlayback}_${index}"
+                        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) {
+                                if (continuation.isActive) continuation.resume(Unit)
+                            }
+                            override fun onError(utteranceId: String?) {
+                                if (continuation.isActive) continuation.resumeWith(Result.failure(
+                                    IllegalStateException("Системный голос не смог произнести фрагмент ${index + 1}.")
+                                ))
+                            }
+                            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                                if (continuation.isActive) continuation.resumeWith(Result.failure(
+                                    CancellationException("Озвучка остановлена.")
+                                ))
+                            }
+                        })
+                        val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                        val result = tts.speak(chunk, queueMode, null, utteranceId)
+                        if (result == TextToSpeech.ERROR && continuation.isActive) {
+                            continuation.resumeWith(Result.failure(
+                                IllegalStateException("Android отклонил запуск синтеза речи.")
+                            ))
+                        }
+                        continuation.invokeOnCancellation { tts.stop() }
+                    }
+                }
+            }
+            latestError("")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
-            try {
-                latestError("Основной голос недоступен. Переключаюсь на голос телефона…")
-                var waitCount = 0
-                while (!ttsReady && waitCount < 40) {
-                    kotlinx.coroutines.delay(100)
-                    waitCount++
-                }
-                if (!ttsReady) throw IllegalStateException("Системный синтезатор речи не успел запуститься.")
-                val languageResult = tts.setLanguage(Locale("ru", "RU"))
-                if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    throw IllegalStateException("На телефоне не установлен русский голосовой пакет.")
-                }
-                tts.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                tts.setSpeechRate(0.96f)
-                tts.setPitch(1.04f)
-                val speechChunks = splitSpeechText(reply)
-                speechChunks.forEachIndexed { index, chunk ->
-                    kotlinx.coroutines.withTimeout(45000L) {
-                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                            val utteranceId = "flamer_voice_fallback_$index"
-                            tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                                override fun onStart(utteranceId: String?) {}
-                                override fun onDone(utteranceId: String?) {
-                                    if (continuation.isActive) continuation.resume(Unit)
-                                }
-                                override fun onError(utteranceId: String?) {
-                                    if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Системный голос завершился с ошибкой.")))
-                                }
-                            })
-                            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                            val result = tts.speak(chunk, queueMode, null, utteranceId)
-                            if (result == TextToSpeech.ERROR && continuation.isActive) {
-                                continuation.resumeWith(Result.failure(IllegalStateException("Телефон отклонил фрагмент озвучки №${index + 1}.")))
-                            }
-                            continuation.invokeOnCancellation { tts.stop() }
-                        }
-                    }
-                }
-                latestError("")
-            } catch (fallbackError: CancellationException) {
-                throw fallbackError
-            } catch (fallbackError: Exception) {
-                latestError("Не удалось озвучить ответ: " + (fallbackError.message ?: fallbackError.javaClass.simpleName))
-            }
+            latestError("Не удалось озвучить ответ: " + (e.message ?: e.javaClass.simpleName))
+        }
         } finally {
             speaking = false
             if (latestActive && playbackGeneration == thisPlayback) {
