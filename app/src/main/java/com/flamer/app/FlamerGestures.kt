@@ -55,10 +55,35 @@ internal val GESTURE_POSES = mapOf(
     "motivate" to GesturePose(.04f,.32f,.96f,.32f),
     "teach" to GesturePose(.08f,.71f,.95f,.40f),
     "celebration" to GesturePose(.02f,.18f,.98f,.18f),
-    "thinking_hard" to GesturePose(.09f,.80f,.70f,.31f)
+    "thinking_hard" to GesturePose(.09f,.80f,.70f,.31f),
+    // Rabbit-inspired pet behaviors, translated into Flamer's own body language.
+    "sniff" to GesturePose(.12f,.58f,.78f,.52f),
+    "explore" to GesturePose(.04f,.58f,.96f,.62f),
+    "alert" to GesturePose(.08f,.30f,.92f,.30f),
+    "groom" to GesturePose(.28f,.48f,.72f,.48f),
+    "rest" to GesturePose(.18f,.84f,.82f,.84f),
+    "binky" to GesturePose(.015f,.16f,.985f,.16f),
+    "peek" to GesturePose(.12f,.31f,.90f,.64f),
+    "wiggle" to GesturePose(.03f,.42f,.97f,.61f),
+    "stretch" to GesturePose(.10f,.26f,.90f,.26f),
+    "bounce" to GesturePose(.02f,.14f,.98f,.14f),
+    "dance" to GesturePose(.01f,.30f,.99f,.30f),
+    "yawn" to GesturePose(.18f,.82f,.82f,.82f),
+    "tilt" to GesturePose(.08f,.50f,.92f,.72f),
+    "look" to GesturePose(.06f,.62f,.98f,.43f),
+    "playful" to GesturePose(.02f,.35f,.97f,.60f),
+    "shy" to GesturePose(.22f,.62f,.78f,.62f),
+    "happy" to GesturePose(.05f,.24f,.95f,.24f),
+    "surprised" to GesturePose(.02f,.18f,.98f,.18f),
+    "laugh" to GesturePose(.10f,.42f,.90f,.42f),
+    "wink" to GesturePose(.08f,.70f,.92f,.35f)
 )
 
 private val GESTURE_RULES = listOf(
+    "sad" to listOf("грустно", "печально", "расстроен", "расстроена", "мне одиноко", "тяжело на душе"),
+    "excited" to listOf("не могу дождаться", "в восторге", "обалдеть", "вау!", "это невероятно"),
+    "happy" to listOf("мне приятно", "рад это слышать", "рада это слышать", "отличное настроение"),
+    "wink" to listOf("хитро", "между прочим", "ну ты понял", "😉"),
     "apologize" to listOf("извини", "прошу прощения", "моя ошибка", "сожалею"),
     "thanks" to listOf("спасибо", "благодар", "ценю это"),
     "love" to listOf("люблю", "обнимаю", "❤️", "❤"),
@@ -93,7 +118,14 @@ private val GESTURE_RULES = listOf(
     "secret" to listOf("между нами", "по секрету", "не рассказывай"),
     "goodbye" to listOf("пока", "до встречи", "увидимся", "спокойной ночи"),
     "welcome" to listOf("добро пожаловать", "привет", "здравствуй", "рад тебя видеть"),
-    "calm" to listOf("спокойно", "без паники", "не торопись", "по порядку")
+    "calm" to listOf("спокойно", "без паники", "не торопись", "по порядку"),
+    "happy" to listOf("рад", "рада", "приятно", "классно", "здорово"),
+    "excited" to listOf("восторг", "невероятно", "обалдеть", "вау"),
+    "surprised" to listOf("ого", "ничего себе", "неожиданно", "вот это да"),
+    "laugh" to listOf("ахаха", "хаха", "смешно", "😂", "🤣"),
+    "wink" to listOf("😉", "хитро", "между прочим"),
+    "shy" to listOf("неловко", "смущён", "смущен", "стесняюсь"),
+    "playful" to listOf("поиграем", "шалость", "подшутить", "игриво")
 )
 
 internal fun gestureForText(raw: String): String {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.media.MediaPlayer
+import android.media.AudioAttributes
 import android.util.Base64
 import java.io.File
 import android.speech.RecognizerIntent
@@ -280,23 +281,21 @@ private fun ChatScreen(
     val isDocked = sending || isTypingReply
 
     LaunchedEffect(sending, isTypingReply, lastAssistant) {
-        if (sending || isTypingReply) {
-            movingToCorner = sending
-            var previous = ""
-            while (true) {
-                val choices = if (sending) {
-                    listOf("thinking", "thinking_hard", "listening", "searching", "reading", "focus", "idea", "idle", "curious")
-                } else {
-                    listOf("talking", "explaining", "teach", "presenting", "pointing", "curious", "idle", "calm", "question")
-                }
-                val next = choices.filter { it != previous }.random()
-                buddyGesture = next
-                previous = next
-                kotlinx.coroutines.delay(kotlin.random.Random.nextLong(3000L, 5600L))
-            }
+        if (sending) {
+            movingToCorner = true
+            buddyHint = "Уже бегу…"
+            buddyGesture = "curious"
+            kotlinx.coroutines.delay(850L)
+            if (sending) buddyGesture = "thinking"
+            kotlinx.coroutines.delay(1050L)
+            if (sending) buddyGesture = "thinking_hard"
+            kotlinx.coroutines.delay(1200L)
+            if (sending) buddyGesture = "searching"
         } else {
             movingToCorner = false
-            buddyGesture = lastAssistant?.let { gestureForText(it) } ?: "idle"
+            buddyHint = null
+            buddyGesture = if (isTypingReply) "talking"
+                else lastAssistant?.let { gestureForText(it) } ?: "idle"
         }
     }
 
@@ -329,41 +328,79 @@ private fun ChatScreen(
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
             LaunchedEffect(maxX, maxY) {
-                if (buddyX < 0f || buddyY < 0f) {
-                    buddyX = maxX
-                    buddyY = (maxY - 8f).coerceAtLeast(8f)
-                } else {
-                    buddyX = maxX
-                    buddyY = buddyY.coerceIn(8f, (maxY - 8f).coerceAtLeast(8f))
-                }
+                // Home position: bottom-right corner.
+                buddyX = (maxX - 2f).coerceAtLeast(0f)
+                buddyY = (maxY - 2f).coerceAtLeast(0f)
             }
 
             LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY, messages.size) {
                 if (isDocked || termHintVisible) {
-                    buddyX = maxX
-                    buddyY = 8f
+                    // Thinking and contextual hints happen at his home spot, bottom-right.
+                    buddyX = (maxX - 2f).coerceAtLeast(0f)
+                    buddyY = (maxY - 2f).coerceAtLeast(0f)
                 } else if (!draggingBuddy) {
-                    buddyX = maxX
-                    buddyY = (maxY - 8f).coerceAtLeast(8f)
+                    buddyX = (maxX - 2f).coerceAtLeast(0f)
+                    buddyY = (maxY - 2f).coerceAtLeast(0f)
                     while (true) {
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(18000L, 29000L))
+                        // Frequent little pet-like behaviors, staying close to his home corner.
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(1500L, 3000L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
-                            buddyGesture = listOf("curious", "idea", "question", "look", "wave").random()
-                            if (messages.isNotEmpty() && buddyHint == null && kotlin.random.Random.nextFloat() < 0.72f) {
+                            val action = listOf("sniff", "explore", "alert", "groom", "rest", "curious", "binky", "peek", "wiggle", "stretch", "bounce", "dance", "yawn", "tilt", "look", "playful", "shy", "happy", "surprised", "laugh", "wink").random()
+                            buddyGesture = action
+
+                            // Short explorations around the bottom-right home area only.
+                            val roamX = (maxX - 112f).coerceAtLeast(0f)
+                            val roamY = (maxY - 126f).coerceAtLeast(0f)
+                            val nextX = roamX + kotlin.random.Random.nextFloat() * (maxX - roamX).coerceAtLeast(0f)
+                            val nextY = roamY + kotlin.random.Random.nextFloat() * (maxY - roamY).coerceAtLeast(0f)
+                            if (action in listOf("explore", "sniff", "binky", "curious", "alert", "peek", "wiggle", "bounce", "dance", "playful", "look")) {
+                                buddyX = nextX
+                                buddyY = nextY
+                            }
+
+                            val actionDuration = when (action) {
+                                "binky" -> 1050L
+                                "explore" -> 1800L
+                                "sniff" -> 1450L
+                                "groom" -> 1750L
+                                "rest" -> 2300L
+                                "alert" -> 1200L
+                                "peek" -> 1000L
+                                "wiggle" -> 900L
+                                "stretch" -> 1900L
+                                "bounce" -> 950L
+                                "dance" -> 2100L
+                                "yawn" -> 1700L
+                                "tilt" -> 1200L
+                                "look" -> 1100L
+                                "playful" -> 1450L
+                                "shy" -> 1600L
+                                "happy" -> 1300L
+                                "surprised" -> 950L
+                                "laugh" -> 1250L
+                                "wink" -> 900L
+                                else -> 1500L
+                            }
+
+                            // Spontaneous remarks stay occasional and only appear in the buddy bubble.
+                            if (messages.isNotEmpty() && buddyHint == null &&
+                                kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.24f else 0.08f) {
                                 buddyHint = listOf(
-                                    "О, интересная мысль. Продолжай!",
-                                    "Хм… кажется, тут есть любопытная деталь.",
-                                    "А давай копнём чуть глубже? 👀",
-                                    "У меня появилась одна идея!",
-                                    "Я внимательно слежу за нашей мыслью.",
-                                    "О, вот это уже интересно!"
+                                    "О, что это у нас? 👀",
+                                    "Погоди… хочу кое-что проверить.",
+                                    "Кажется, я заметил интересную штуку!",
+                                    "Хм. Любопытно получается.",
+                                    "Так-так, дай-ка посмотрю поближе.",
+                                    "У меня тут появилась мысль!",
+                                    "Ой, кажется, я кое-что понял!",
+                                    "А если посмотреть с другой стороны?",
+                                    "Мне надо это исследовать!",
+                                    "Ха! Вот это интересно!"
                                 ).random()
                             }
-                            buddyY = 8f
-                            kotlinx.coroutines.delay(4300L)
+                            kotlinx.coroutines.delay(actionDuration)
                             if (!isDocked && !termHintVisible && !draggingBuddy) {
-                                buddyY = (maxY - 8f).coerceAtLeast(8f)
-                                kotlinx.coroutines.delay(1700L)
+                                buddyGesture = if (kotlin.random.Random.nextFloat() < 0.10f) "sleepy" else "calm"
                             }
                         }
                     }
@@ -372,12 +409,12 @@ private fun ChatScreen(
 
             val animatedX by animateFloatAsState(
                 targetValue = buddyX.coerceIn(0f, maxX),
-                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1850 else 2600, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1200 else 1450, easing = FastOutSlowInEasing),
                 label = "flamer_roam_x"
             )
             val animatedY by animateFloatAsState(
                 targetValue = buddyY.coerceIn(0f, maxY),
-                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1850 else 2600, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1200 else 1450, easing = FastOutSlowInEasing),
                 label = "flamer_roam_y"
             )
 
@@ -391,7 +428,7 @@ private fun ChatScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(start = 17.dp, end = 92.dp, top = 10.dp, bottom = 10.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(17.dp),
                     contentPadding = PaddingValues(top = if (isDocked || termHintVisible) 142.dp else 12.dp, bottom = 22.dp)
                 ) {
@@ -435,18 +472,6 @@ private fun ChatScreen(
                 }
             }
 
-            if (movingToCorner && sending) {
-                Surface(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 78.dp).zIndex(7f),
-                    color = Color(0xFF282A30),
-                    shape = RoundedCornerShape(18.dp),
-                    shadowElevation = 4.dp
-                ) {
-                    Text("Уже бегу…", color = Color(0xFFE9E9EB), fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                }
-            }
-
             if (termHintVisible && smartTerm != null) {
                 Column(
                     Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 8.dp).widthIn(max = 255.dp).zIndex(8f),
@@ -477,13 +502,35 @@ private fun ChatScreen(
             }
 
             if (buddyHint != null) {
-                Surface(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp).zIndex(4f),
-                    color = Color(0xFF272A30),
-                    shape = RoundedCornerShape(18.dp),
-                    shadowElevation = 8.dp
+                val bubbleX = (animatedX - 138f).coerceAtLeast(4f)
+                val bubbleY = (animatedY - 78f).coerceAtLeast(4f)
+                Box(
+                    modifier = Modifier
+                        .offset(x = bubbleX.dp, y = bubbleY.dp)
+                        .widthIn(max = 224.dp)
+                        .zIndex(6f)
                 ) {
-                    Text(buddyHint!!, color = White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp))
+                    Surface(
+                        color = Color(0xFF292B32),
+                        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp),
+                        shadowElevation = 8.dp
+                    ) {
+                        Text(
+                            buddyHint!!,
+                            color = White,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-9).dp, y = 4.dp)
+                            .size(11.dp)
+                            .graphicsLayer { rotationZ = 45f }
+                            .background(Color(0xFF292B32))
+                    )
                 }
             }
 
@@ -725,6 +772,13 @@ private fun FlameBuddy(
                 "talking", "explaining", "teach", "presenting" -> 1250
                 "thinking", "thinking_hard", "curious", "idea" -> 3400
                 "listening" -> 3900
+                "binky" -> 760
+                "groom", "sniff", "stretch", "yawn", "shy" -> 1800
+                "explore", "alert", "peek", "wiggle", "tilt", "look" -> 1350
+                "bounce", "surprised", "laugh" -> 850
+                "dance", "playful", "happy" -> 1150
+                "wink" -> 2200
+                "rest" -> 6200
                 else -> 4600
             }, easing = LinearEasing
         )), label = "body_motion"
@@ -754,14 +808,25 @@ private fun FlameBuddy(
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val bob = wave * h * if (mood == "excited" || mood == "happy") 0.020f else 0.008f
+        val bobAmount = when (mood) {
+            "binky", "celebrate", "celebration" -> 0.040f
+            "rest", "sleepy", "tired" -> 0.002f
+            "sniff", "groom", "alert", "peek", "look", "tilt" -> 0.004f
+            "wiggle", "dance", "playful" -> 0.026f
+            "bounce", "surprised" -> 0.045f
+            "stretch" -> 0.012f
+            "yawn", "shy" -> 0.003f
+            "excited", "happy", "laugh" -> 0.020f
+            else -> 0.008f
+        }
+        val bob = wave * h * bobAmount
         val cx = w * 0.5f + wave2 * w * 0.006f
         val bodyTop = h * 0.035f + bob
         val eyeColor = Color(0xFF54271F)
         val glowAlpha = when (mood) {
             "thinking", "thinking_hard", "analyze", "searching" -> 0.25f
             "talking", "listening", "explaining", "teach", "presenting" -> 0.30f
-            "excited", "happy", "celebrate", "success", "welcome" -> 0.34f
+            "excited", "happy", "laugh", "playful", "dance", "bounce", "celebrate", "success", "welcome" -> 0.38f
             else -> 0.20f
         }
         drawCircle(Color(0xFFFF7139).copy(alpha = glowAlpha), w * (0.48f + wave * 0.010f), androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
@@ -809,23 +874,101 @@ private fun FlameBuddy(
         drawPath(body, Brush.verticalGradient(listOf(Color(0xFFFFE8B8), Color(0xFFFFB45F), Color(0xFFFF7139), Color(0xFFC83D28))))
         drawOval(Color(0xFFFFE0A6).copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.48f + bob), androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.38f))
 
-        val eyeY = h * (if (mood in setOf("thinking", "thinking_hard", "analyze", "curious")) 0.525f else 0.55f) + bob
-        val eyeW = w * 0.105f
-        val eyeH = (h * 0.11f * blink).coerceAtLeast(h * 0.012f)
-        val eyeOffset = if (mood in setOf("happy", "excited", "celebrate", "success", "laugh")) h * 0.015f else 0f
+        val eyeY = h * (if (mood in setOf("thinking", "thinking_hard", "analyze", "curious", "look", "tilt")) 0.525f else 0.55f) + bob
+        val eyeW = w * when (mood) {
+            "surprised", "alert", "bounce" -> 0.115f
+            "curious", "peek", "look", "shy" -> 0.112f
+            "happy", "excited", "laugh", "binky", "playful" -> 0.108f
+            "sleepy", "rest", "tired" -> 0.095f
+            else -> 0.105f
+        }
+        val eyeMoodScale = when (mood) {
+            "surprised", "alert", "curious", "peek", "look", "bounce" -> 1.22f
+            "happy", "excited", "laugh", "binky", "playful", "dance" -> 0.72f
+            "shy", "wink" -> 0.62f
+            "sleepy", "rest", "tired" -> 0.42f
+            else -> 1f
+        }
+        val eyeH = (h * 0.11f * blink * eyeMoodScale).coerceAtLeast(h * 0.012f)
+        val eyeOffset = when (mood) {
+            "happy", "excited", "celebrate", "success", "laugh", "binky" -> h * 0.015f
+            "curious", "peek", "look", "tilt" -> -h * 0.006f
+            "shy" -> h * 0.012f
+            else -> 0f
+        }
         val leftEye = androidx.compose.ui.geometry.Offset(w * 0.385f, eyeY + eyeOffset)
         val rightEye = androidx.compose.ui.geometry.Offset(w * 0.615f, eyeY + eyeOffset)
-        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - eyeW / 2f, leftEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(eyeW, eyeH))
-        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - eyeW / 2f, rightEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(eyeW, eyeH))
+        val leftEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "shy")) 0.92f else 1f
+        val rightEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "wink", "look")) 1.12f else 1f
+        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - leftEyeW / 2f, leftEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(leftEyeW, eyeH))
+        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - rightEyeW / 2f, rightEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(rightEyeW, eyeH))
+
+        // Tiny eyebrows make the same flame face read as curious, surprised, worried or focused.
+        val browColor = Color(0xFF71352A)
+        val browY = eyeY - h * 0.095f
+        val leftBrow = Path().apply {
+            when (mood) {
+                "surprised", "alert", "peek", "bounce" -> {
+                    moveTo(w * 0.30f, browY + h * 0.012f)
+                    quadraticTo(w * 0.385f, browY - h * 0.055f, w * 0.47f, browY + h * 0.005f)
+                }
+                "confused", "curious", "thinking", "thinking_hard", "idea", "look", "tilt" -> {
+                    moveTo(w * 0.30f, browY + h * 0.025f)
+                    quadraticTo(w * 0.39f, browY - h * 0.035f, w * 0.47f, browY + h * 0.012f)
+                }
+                "sad", "apologize", "tired" -> {
+                    moveTo(w * 0.30f, browY - h * 0.015f)
+                    quadraticTo(w * 0.39f, browY + h * 0.045f, w * 0.47f, browY + h * 0.025f)
+                }
+                else -> {
+                    moveTo(w * 0.31f, browY + h * 0.018f)
+                    quadraticTo(w * 0.39f, browY - h * 0.012f, w * 0.47f, browY + h * 0.018f)
+                }
+            }
+        }
+        val rightBrow = Path().apply {
+            when (mood) {
+                "curious", "peek", "confused", "thinking", "thinking_hard", "idea", "look", "tilt" -> {
+                    moveTo(w * 0.53f, browY - h * 0.025f)
+                    quadraticTo(w * 0.62f, browY - h * 0.075f, w * 0.70f, browY - h * 0.005f)
+                }
+                "surprised", "alert", "bounce" -> {
+                    moveTo(w * 0.53f, browY + h * 0.005f)
+                    quadraticTo(w * 0.615f, browY - h * 0.055f, w * 0.70f, browY + h * 0.012f)
+                }
+                "sad", "apologize", "tired" -> {
+                    moveTo(w * 0.53f, browY + h * 0.025f)
+                    quadraticTo(w * 0.62f, browY + h * 0.045f, w * 0.70f, browY - h * 0.015f)
+                }
+                else -> {
+                    moveTo(w * 0.53f, browY + h * 0.018f)
+                    quadraticTo(w * 0.61f, browY - h * 0.012f, w * 0.69f, browY + h * 0.018f)
+                }
+            }
+        }
+        val browStroke = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.022f, cap = StrokeCap.Round)
+        drawPath(leftBrow, browColor, style = browStroke)
+        drawPath(rightBrow, browColor, style = browStroke)
+
+        if (mood in setOf("happy", "excited", "curious", "peek", "binky", "laugh", "playful", "shy", "dance")) {
+            drawCircle(Color(0xFFFF806B).copy(alpha = 0.24f), w * 0.045f, androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.66f + bob))
+            drawCircle(Color(0xFFFF806B).copy(alpha = 0.24f), w * 0.045f, androidx.compose.ui.geometry.Offset(w * 0.71f, h * 0.66f + bob))
+        }
 
         val mouthY = h * 0.70f + bob
-        if (speaking || mood in setOf("excited", "surprised", "celebrate", "success", "laugh")) {
+        if (speaking || mood in setOf("excited", "surprised", "celebrate", "success", "laugh", "bounce", "happy", "playful")) {
             drawOval(eyeColor, androidx.compose.ui.geometry.Offset(w * 0.455f, mouthY - h * mouthOpen * 0.35f), androidx.compose.ui.geometry.Size(w * 0.09f, h * mouthOpen))
             drawOval(Color(0xFFFFA18A), androidx.compose.ui.geometry.Offset(w * 0.475f, mouthY + h * mouthOpen * 0.16f), androidx.compose.ui.geometry.Size(w * 0.05f, h * mouthOpen * 0.24f))
         } else {
             val smile = Path().apply {
                 moveTo(w * 0.43f, mouthY)
-                cubicTo(w * 0.47f, mouthY + h * 0.065f, w * 0.54f, mouthY + h * 0.065f, w * 0.58f, mouthY)
+                if (mood in setOf("sad", "apologize", "tired", "sleepy", "rest", "yawn")) {
+                    cubicTo(w * 0.47f, mouthY - h * 0.045f, w * 0.54f, mouthY - h * 0.045f, w * 0.58f, mouthY)
+                } else if (mood in setOf("confused", "unsure", "shy", "tilt")) {
+                    cubicTo(w * 0.47f, mouthY + h * 0.035f, w * 0.54f, mouthY + h * 0.005f, w * 0.58f, mouthY + h * 0.025f)
+                } else {
+                    cubicTo(w * 0.47f, mouthY + h * 0.065f, w * 0.54f, mouthY + h * 0.065f, w * 0.58f, mouthY)
+                }
             }
             drawPath(smile, eyeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.032f, cap = StrokeCap.Round))
         }
@@ -858,6 +1001,7 @@ private fun VoiceScreen(
     var speaking by remember { mutableStateOf(false) }
     var lastSpokenReply by remember { mutableStateOf("") }
     var playbackGeneration by remember { mutableIntStateOf(0) }
+    var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
     val latestActive by rememberUpdatedState(active)
     val latestSending by rememberUpdatedState(sending)
@@ -949,92 +1093,163 @@ private fun VoiceScreen(
     }
 
     LaunchedEffect(active, sending, reply, playbackGeneration) {
+        val thisPlayback = playbackGeneration
+
         if (!active) {
             recognizer?.cancel()
+            try { activePlayer?.stop() } catch (_: Exception) {}
+            tts.stop()
             latestListening(false)
             speaking = false
             return@LaunchedEffect
         }
+
         if (sending) {
             lastSpokenReply = ""
             recognizer?.cancel()
+            try { activePlayer?.stop() } catch (_: Exception) {}
             tts.stop()
             latestListening(false)
             return@LaunchedEffect
         }
+
         if (reply.isBlank()) {
             lastSpokenReply = ""
             kotlinx.coroutines.delay(250)
-            startListening()
-            return@LaunchedEffect
-        }
-        if (reply == lastSpokenReply) {
-            kotlinx.coroutines.delay(180)
-            startListening()
+            if (latestActive && playbackGeneration == thisPlayback) startListening()
             return@LaunchedEffect
         }
 
-        val thisPlayback = playbackGeneration
+        if (reply == lastSpokenReply) {
+            kotlinx.coroutines.delay(180)
+            if (latestActive && playbackGeneration == thisPlayback) startListening()
+            return@LaunchedEffect
+        }
+
         lastSpokenReply = reply
         recognizer?.cancel()
         latestListening(false)
         speaking = true
+        latestError("")
+
         try {
-            val audioFile = withContext(Dispatchers.IO) { requestEdgeVoice(context, reply) }
-            val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
-                ?: throw IllegalStateException("Сервер прислал MP3, но Android не смог его открыть.")
+            var audioFile: File? = null
             try {
-                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                    player.setOnCompletionListener {
-                        if (continuation.isActive) continuation.resume(Unit)
-                    }
-                    player.setOnErrorListener { _, what, extra ->
-                        if (continuation.isActive) {
-                            continuation.resumeWith(Result.failure(IllegalStateException("Ошибка MP3-плеера: " + what + "/" + extra)))
+                audioFile = withContext(Dispatchers.IO) { requestNeuralVoice(context, reply) }
+                try {
+                    val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
+                        ?: throw IllegalStateException("Не удалось открыть WAV-аудио Piper.")
+                    activePlayer = player
+                    try {
+                        kotlinx.coroutines.withTimeout(240000L) {
+                            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                                player.setOnCompletionListener {
+                                    if (continuation.isActive) continuation.resume(Unit)
+                                }
+                                player.setOnErrorListener { _, what, extra ->
+                                    if (continuation.isActive) {
+                                        continuation.resumeWith(Result.failure(
+                                            IllegalStateException("Ошибка WAV-плеера: $what/$extra")
+                                        ))
+                                    }
+                                    true
+                                }
+                                continuation.invokeOnCancellation {
+                                    try { player.pause() } catch (_: Exception) {}
+                                    try { player.stop() } catch (_: Exception) {}
+                                }
+                                player.start()
+                            }
                         }
-                        true
+                    } finally {
+                        if (activePlayer === player) activePlayer = null
+                        try { player.release() } catch (_: Exception) {}
                     }
-                    continuation.invokeOnCancellation {
-                        try { player.pause() } catch (_: Exception) {}
-                        try { player.stop() } catch (_: Exception) {}
-                    }
-                    player.start()
+                } finally {
+                    audioFile.delete()
                 }
-            } finally {
-                try { player.release() } catch (_: Exception) {}
-                audioFile.delete()
+                latestError("")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (piperError: Exception) {
+                if (playbackGeneration != thisPlayback) {
+                    throw CancellationException("Playback interrupted")
+                }
+
+                // Piper is the primary voice. Android TTS is only an emergency fallback.
+                latestError("Нейроголос временно недоступен. Переключаюсь на резервный голос.")
+                var waitCount = 0
+                while (!ttsReady && waitCount < 80) {
+                    kotlinx.coroutines.delay(100)
+                    waitCount++
+                }
+                if (!ttsReady) {
+                    throw IllegalStateException(
+                        "Piper недоступен, а системный синтезатор речи не запустился."
+                    )
+                }
+
+                tts.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                val languageResult = tts.setLanguage(Locale("ru", "RU"))
+                if (languageResult == TextToSpeech.LANG_MISSING_DATA) {
+                    throw IllegalStateException("На телефоне не установлены русские голосовые данные.")
+                }
+                if (languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    throw IllegalStateException("Системный синтезатор не поддерживает русский язык.")
+                }
+
+                tts.setSpeechRate(0.94f)
+                tts.setPitch(1.05f)
+                splitSpeechText(reply).forEachIndexed { index, chunk ->
+                    if (playbackGeneration != thisPlayback) {
+                        throw CancellationException("Playback interrupted")
+                    }
+                    kotlinx.coroutines.withTimeout(35000L) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                            val utteranceId = "flamer_fallback_${thisPlayback}_${index}"
+                            tts.setOnUtteranceProgressListener(
+                                object : android.speech.tts.UtteranceProgressListener() {
+                                    override fun onStart(utteranceId: String?) {}
+                                    override fun onDone(utteranceId: String?) {
+                                        if (continuation.isActive) continuation.resume(Unit)
+                                    }
+                                    override fun onError(utteranceId: String?) {
+                                        if (continuation.isActive) continuation.resumeWith(
+                                            Result.failure(IllegalStateException("Ошибка резервного синтеза речи."))
+                                        )
+                                    }
+                                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                                        if (continuation.isActive) continuation.resumeWith(
+                                            Result.failure(CancellationException("Озвучка остановлена."))
+                                        )
+                                    }
+                                }
+                            )
+                            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                            val result = tts.speak(chunk, queueMode, null, utteranceId)
+                            if (result == TextToSpeech.ERROR && continuation.isActive) {
+                                continuation.resumeWith(
+                                    Result.failure(IllegalStateException("Android отклонил запрос на озвучку."))
+                                )
+                            }
+                            continuation.invokeOnCancellation { tts.stop() }
+                        }
+                    }
+                }
+                latestError("")
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val reason = e.message ?: e.javaClass.simpleName
-            latestError("Живой голос временно недоступен: " + reason + ". Переключаюсь на голос телефона.")
-            var waitCount = 0
-            while (!ttsReady && waitCount < 40) {
-                kotlinx.coroutines.delay(100)
-                waitCount++
+            if (playbackGeneration != thisPlayback) {
+                throw CancellationException("Playback interrupted")
             }
-            if (!ttsReady) throw IllegalStateException("Системный синтезатор речи не успел запуститься.")
-            val languageResult = tts.setLanguage(Locale("ru", "RU"))
-            if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                throw IllegalStateException("На телефоне не установлен русский голосовой пакет.")
-            }
-            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) {
-                        if (continuation.isActive) continuation.resume(Unit)
-                    }
-                    override fun onError(utteranceId: String?) {
-                        if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Системный голос завершился с ошибкой.")))
-                    }
-                })
-                val result = tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_fallback")
-                if (result == TextToSpeech.ERROR && continuation.isActive) {
-                    continuation.resumeWith(Result.failure(IllegalStateException("Телефон отклонил запрос на озвучку.")))
-                }
-                continuation.invokeOnCancellation { tts.stop() }
-            }
+            latestError("Не удалось озвучить ответ: " + (e.message ?: e.javaClass.simpleName))
         } finally {
             speaking = false
             if (latestActive && playbackGeneration == thisPlayback) {
@@ -1063,10 +1278,11 @@ private fun VoiceScreen(
                 if (!active) {
                     beginConversation()
                 } else if (speaking) {
+                    playbackGeneration++
+                    try { activePlayer?.stop() } catch (_: Exception) {}
                     tts.stop()
                     recognizer?.cancel()
                     latestListening(false)
-                    playbackGeneration++
                 } else if (!sending && !listening) {
                     startListening()
                 }
@@ -1115,6 +1331,7 @@ private fun VoiceScreen(
                 if (active) {
                     active = false
                     playbackGeneration++
+                    try { activePlayer?.stop() } catch (_: Exception) {}
                     tts.stop()
                     recognizer?.cancel()
                     latestListening(false)
@@ -1182,11 +1399,35 @@ private fun findExplainableTerm(text: String): Pair<String, String>? {
         }
 }
 
+private fun splitSpeechText(source: String, maxLength: Int = 2800): List<String> {
+    val normalized = source.replace(Regex("\\s+"), " ").trim()
+    if (normalized.length <= maxLength) return listOf(normalized)
+    val chunks = mutableListOf<String>()
+    var remaining = normalized
+    while (remaining.length > maxLength) {
+        var cut = remaining.lastIndexOf(' ', maxLength)
+        if (cut < maxLength / 2) cut = maxLength
+        else {
+            val sentenceCut = maxOf(
+                remaining.lastIndexOf('.', cut),
+                remaining.lastIndexOf('!', cut),
+                remaining.lastIndexOf('?', cut),
+                remaining.lastIndexOf(';', cut)
+            )
+            if (sentenceCut > maxLength / 2) cut = sentenceCut + 1
+        }
+        chunks += remaining.substring(0, cut).trim()
+        remaining = remaining.substring(cut).trim()
+    }
+    if (remaining.isNotBlank()) chunks += remaining
+    return chunks
+}
+
 private fun ttsLanguageReady(context: Context) {
     // The fallback engine is configured when a reply needs to be spoken.
 }
 
-private suspend fun requestEdgeVoice(context: Context, text: String): File = withContext(Dispatchers.IO) {
+private suspend fun requestNeuralVoice(context: Context, text: String): File = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
@@ -1206,7 +1447,7 @@ private suspend fun requestEdgeVoice(context: Context, text: String): File = wit
         }
         val bytes = connection.inputStream.use { it.readBytes() }
         if (bytes.isEmpty()) throw IllegalStateException("Сервер вернул пустое аудио.")
-        File.createTempFile("flamer_voice_", ".mp3", context.cacheDir).also { it.writeBytes(bytes) }
+        File.createTempFile("flamer_voice_", ".wav", context.cacheDir).also { it.writeBytes(bytes) }
     } finally { connection.disconnect() }
 }
 
