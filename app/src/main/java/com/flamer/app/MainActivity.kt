@@ -760,6 +760,10 @@ private fun FlameBuddy(
                 "talking", "explaining", "teach", "presenting" -> 1250
                 "thinking", "thinking_hard", "curious", "idea" -> 3400
                 "listening" -> 3900
+                "binky" -> 850
+                "groom", "sniff" -> 2200
+                "explore", "alert" -> 1700
+                "rest" -> 6200
                 else -> 4600
             }, easing = LinearEasing
         )), label = "body_motion"
@@ -789,7 +793,14 @@ private fun FlameBuddy(
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val bob = wave * h * if (mood == "excited" || mood == "happy") 0.020f else 0.008f
+        val bobAmount = when (mood) {
+            "binky", "celebrate", "celebration" -> 0.040f
+            "rest", "sleepy", "tired" -> 0.002f
+            "sniff", "groom", "alert" -> 0.004f
+            "excited", "happy" -> 0.020f
+            else -> 0.008f
+        }
+        val bob = wave * h * bobAmount
         val cx = w * 0.5f + wave2 * w * 0.006f
         val bodyTop = h * 0.035f + bob
         val eyeColor = Color(0xFF54271F)
