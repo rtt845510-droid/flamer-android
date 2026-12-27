@@ -245,6 +245,14 @@ private fun ChatScreen(
     var buddyX by remember { mutableFloatStateOf(-1f) }
     var buddyY by remember { mutableFloatStateOf(-1f) }
     var draggingBuddy by remember { mutableStateOf(false) }
+    var expandedTerm by remember { mutableStateOf(false) }
+    var movingToCorner by remember { mutableStateOf(false) }
+    val smartTerm = remember(lastAssistant) { findExplainableTerm(lastAssistant.orEmpty()) }
+    val termHintVisible = smartTerm != null && !sending && typingTarget == null
+
+    LaunchedEffect(termHintVisible) {
+        if (!termHintVisible) expandedTerm = false
+    }
 
     LaunchedEffect(lastAssistant) {
         if (lastAssistant != null) {
@@ -270,23 +278,22 @@ private fun ChatScreen(
     val isDocked = sending || isTypingReply
 
     LaunchedEffect(sending, isTypingReply, lastAssistant) {
-        if (sending) {
-            val sequence = listOf("thinking", "thinking_hard", "searching", "analyze", "idea", "question", "reading", "focus")
-            var i = 0
+        if (sending || isTypingReply) {
+            movingToCorner = sending
+            var previous = ""
             while (true) {
-                buddyGesture = sequence[i % sequence.size]
-                i++
-                kotlinx.coroutines.delay(560)
-            }
-        } else if (isTypingReply) {
-            val sequence = (listOf("talking") + gestureSequenceForText(lastAssistant.orEmpty())).distinct()
-            var i = 0
-            while (true) {
-                buddyGesture = sequence[i % sequence.size]
-                i++
-                kotlinx.coroutines.delay(690)
+                val choices = if (sending) {
+                    listOf("thinking", "thinking_hard", "listening", "searching", "reading", "focus", "idea", "idle", "curious")
+                } else {
+                    listOf("talking", "explaining", "teach", "presenting", "pointing", "curious", "idle", "calm", "question")
+                }
+                val next = choices.filter { it != previous }.random()
+                buddyGesture = next
+                previous = next
+                kotlinx.coroutines.delay(kotlin.random.Random.nextLong(3000L, 5600L))
             }
         } else {
+            movingToCorner = false
             buddyGesture = lastAssistant?.let { gestureForText(it) } ?: "idle"
         }
     }
@@ -329,13 +336,13 @@ private fun ChatScreen(
                 }
             }
 
-            LaunchedEffect(isDocked, draggingBuddy, maxX, maxY) {
-                if (isDocked) {
+            LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY) {
+                if (isDocked || termHintVisible) {
                     buddyX = maxX
-                    buddyY = 0f
+                    buddyY = 66f.coerceAtMost(maxY)
                 } else if (!draggingBuddy) {
                     while (true) {
-                        kotlinx.coroutines.delay(2400)
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(7600L, 11800L))
                         buddyX = if (maxX > 0f) kotlin.random.Random.nextFloat() * maxX else 0f
                         buddyY = if (maxY > 0f) kotlin.random.Random.nextFloat() * maxY else 0f
                     }
@@ -344,12 +351,12 @@ private fun ChatScreen(
 
             val animatedX by animateFloatAsState(
                 targetValue = buddyX.coerceIn(0f, maxX),
-                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked) 520 else 1250, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1850 else 2600, easing = FastOutSlowInEasing),
                 label = "flamer_roam_x"
             )
             val animatedY by animateFloatAsState(
                 targetValue = buddyY.coerceIn(0f, maxY),
-                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked) 520 else 1250, easing = FastOutSlowInEasing),
+                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1850 else 2600, easing = FastOutSlowInEasing),
                 label = "flamer_roam_y"
             )
 
@@ -365,26 +372,25 @@ private fun ChatScreen(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(17.dp),
-                    contentPadding = PaddingValues(bottom = 20.dp)
+                    contentPadding = PaddingValues(top = if (isDocked || termHintVisible) 142.dp else 12.dp, bottom = 22.dp)
                 ) {
                     itemsIndexed(messages) { index, msg ->
                         if (msg.user) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Surface(
-                                    color = Color(0xFF282B31),
-                                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 5.dp)
+                                    color = Color(0xFF25272D),
+                                    shape = RoundedCornerShape(22.dp)
                                 ) {
-                                    Text(msg.text, color = White, fontSize = 15.sp, lineHeight = 22.sp,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                                    Text(msg.text, color = Color(0xFFE7E7E9), fontSize = 15.sp, lineHeight = 23.sp,
+                                        modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 17.dp, vertical = 13.dp))
                                 }
                             }
                         } else {
                             Column(Modifier.fillMaxWidth().padding(end = 24.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("FLAMER", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                                    Spacer(Modifier.width(7.dp))
-                                    Text("•", color = Muted, fontSize = 11.sp)
-                                    Text("  AI COMPANION", color = Muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(Orange))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("FLAMER", color = Color(0xFFE7B09A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.0.sp)
                                 }
                                 Spacer(Modifier.height(7.dp))
                                 val shownText = if (index == messages.lastIndex && typingTarget == msg.text) typingText else msg.text
@@ -405,6 +411,47 @@ private fun ChatScreen(
                 LaunchedEffect(messages.size, sending) {
                     val lastIndex = messages.lastIndex + if (sending) 1 else 0
                     if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
+                }
+            }
+
+            if (movingToCorner && sending) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 78.dp).zIndex(7f),
+                    color = Color(0xFF282A30),
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 4.dp
+                ) {
+                    Text("Уже бегу…", color = Color(0xFFE9E9EB), fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
+            }
+
+            if (termHintVisible && smartTerm != null) {
+                Column(
+                    Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 8.dp).widthIn(max = 255.dp).zIndex(8f),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        color = Color(0xFF292B31),
+                        shape = RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = 17.dp, bottomEnd = 5.dp),
+                        shadowElevation = 5.dp,
+                        modifier = Modifier.clickable { expandedTerm = !expandedTerm }
+                    ) {
+                        Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
+                            Text("Хм, «" + smartTerm.first + "»…", color = Color(0xFFFFC5A8), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (expandedTerm) "Скрыть объяснение" else "Могу объяснить, что это такое  ↗",
+                                color = Color(0xFFE6E6E8), fontSize = 12.sp, lineHeight = 17.sp)
+                        }
+                    }
+                    if (expandedTerm) {
+                        Surface(color = Color(0xFF202228), shape = RoundedCornerShape(15.dp), shadowElevation = 5.dp) {
+                            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(smartTerm.first, color = Color(0xFFFFC5A8), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(smartTerm.second, color = Color(0xFFE1E2E5), fontSize = 12.sp, lineHeight = 18.sp)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -492,7 +539,7 @@ private fun ChatScreen(
 @Composable
 private fun MarkdownAssistantText(raw: String) {
     val lines = raw.replace("\r\n", "\n").split("\n")
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         var insideCode = false
         lines.forEach { original ->
             val line = original.trimEnd()
@@ -505,8 +552,8 @@ private fun MarkdownAssistantText(raw: String) {
                 }
             } else when {
                 line.isBlank() -> Spacer(Modifier.height(3.dp))
-                line.startsWith("### ") -> Text(formatAssistantInline(line.removePrefix("### ")), color = White, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold)
-                line.startsWith("## ") -> Text(formatAssistantInline(line.removePrefix("## ")), color = White, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
+                line.startsWith("### ") -> Text(formatAssistantInline(line.removePrefix("### ")), color = Color(0xFFF0D6CA), fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
+                line.startsWith("## ") -> Text(formatAssistantInline(line.removePrefix("## ")), color = White, fontSize = 19.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
                 line.startsWith("# ") -> Text(formatAssistantInline(line.removePrefix("# ")), color = White, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold)
                 line.startsWith(">") -> Surface(color = Color(0xFF1B1D22), shape = RoundedCornerShape(9.dp)) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
@@ -517,7 +564,7 @@ private fun MarkdownAssistantText(raw: String) {
                 }
                 line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Text("•", color = Orange, fontSize = 17.sp, modifier = Modifier.padding(end = 9.dp))
-                    Text(formatAssistantInline(line.drop(2)), color = White, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.weight(1f))
+                    Text(formatAssistantInline(line.drop(2)), color = Color(0xFFE6E6E8), fontSize = 15.sp, lineHeight = 25.sp, modifier = Modifier.weight(1f))
                 }
                 else -> {
                     val prefix = line.takeWhile { it.isDigit() || it == '.' || it == ')' }
@@ -527,7 +574,7 @@ private fun MarkdownAssistantText(raw: String) {
                             Text(formatAssistantInline(line.drop(prefix.length).trimStart()), color = White, fontSize = 15.sp, lineHeight = 23.sp, modifier = Modifier.weight(1f))
                         }
                     } else {
-                        Text(formatAssistantInline(line), color = White, fontSize = 15.sp, lineHeight = 23.sp)
+                        Text(formatAssistantInline(line), color = Color(0xFFE6E6E8), fontSize = 15.sp, lineHeight = 25.sp)
                     }
                 }
             }
@@ -607,10 +654,10 @@ private fun FlameBuddy(
     val speaking = mouthTalking || mood in setOf("talking", "listening", "explaining", "teach", "presenting")
     val mouthOpen = if (speaking) 0.045f + mouthPulse * 0.105f else if (mood in setOf("excited", "surprised", "celebrate", "success")) 0.10f else 0.035f
     val pose = GESTURE_POSES[mood] ?: GESTURE_POSES["idle"]!!
-    val leftX by animateFloatAsState(pose.lx, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "left_hand_x")
-    val leftY by animateFloatAsState(pose.ly, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "left_hand_y")
-    val rightX by animateFloatAsState(pose.rx, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "right_hand_x")
-    val rightY by animateFloatAsState(pose.ry, animationSpec = tween(420, easing = FastOutSlowInEasing), label = "right_hand_y")
+    val leftX by animateFloatAsState(pose.lx, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "left_hand_x")
+    val leftY by animateFloatAsState(pose.ly, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "left_hand_y")
+    val rightX by animateFloatAsState(pose.rx, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "right_hand_x")
+    val rightY by animateFloatAsState(pose.ry, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "right_hand_y")
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -993,6 +1040,54 @@ private fun VoiceScreen(
 }
 
 
+
+
+
+private val EXPLAINABLE_TERMS = listOf(
+    "API" to "API — способ, которым две программы обмениваются запросами и данными. Например, приложение обращается к AI Core через API.",
+    "LLM" to "LLM — большая языковая модель, обученная понимать и создавать текст, отвечать на вопросы и работать с контекстом.",
+    "нейросеть" to "Нейросеть — математическая модель, которая учится находить закономерности на примерах. Она вычисляет вероятные ответы, а не думает как человек.",
+    "токен" to "Токен — небольшой фрагмент текста, которым модель измеряет входные данные и ответ. Это может быть слово, часть слова или знак.",
+    "промпт" to "Промпт — инструкция или запрос, который задаёт модели задачу, контекст и желаемый формат ответа.",
+    "backend" to "Backend — серверная часть приложения: обработка запросов, логика, базы данных и связь с внешними сервисами.",
+    "бэкенд" to "Бэкенд — серверная часть приложения: обработка запросов, логика, базы данных и связь с внешними сервисами.",
+    "frontend" to "Frontend — интерфейс, который видит человек: экраны, кнопки, анимации и другие элементы приложения.",
+    "фронтенд" to "Фронтенд — пользовательская часть приложения, с которой человек непосредственно взаимодействует.",
+    "база данных" to "База данных — организованное хранилище информации, откуда приложение сохраняет и получает записи.",
+    "git" to "Git — система контроля версий. Она хранит историю изменений кода и помогает безопасно работать над проектом.",
+    "github" to "GitHub — платформа для хранения Git-репозиториев, совместной разработки и автоматической сборки приложений.",
+    "docker" to "Docker упаковывает приложение и его зависимости в контейнер, чтобы оно одинаково запускалось в разных окружениях.",
+    "deploy" to "Deploy — публикация новой версии приложения или сервера в рабочем окружении.",
+    "деплой" to "Деплой — публикация обновлённого кода на сервере, чтобы им можно было пользоваться.",
+    "компиляция" to "Компиляция — преобразование исходного кода в формат, который может выполнить устройство или виртуальная машина.",
+    "алгоритм" to "Алгоритм — последовательность шагов, которая приводит к определённому результату.",
+    "машинное обучение" to "Машинное обучение — подход, при котором система находит закономерности в данных и использует их для прогнозов или решений.",
+    "контекстное окно" to "Контекстное окно — объём текста и данных, который модель может учитывать в рамках одного запроса.",
+    "эмбеддинг" to "Эмбеддинг — числовое представление текста или другого объекта, которое помогает сравнивать смысл и искать похожее.",
+    "векторная база" to "Векторная база данных хранит числовые представления объектов и позволяет находить материалы по смысловой близости.",
+    "асинхронность" to "Асинхронность позволяет выполнять длительные операции, например сетевые запросы, не блокируя интерфейс приложения.",
+    "кэш" to "Кэш — временное хранилище часто используемых данных, чтобы получать их быстрее и не выполнять одну работу повторно.",
+    "библиотека" to "Библиотека — готовый набор кода, который разработчик подключает к своему проекту."
+)
+
+private fun findExplainableTerm(text: String): Pair<String, String>? {
+    val lower = text.lowercase()
+    return EXPLAINABLE_TERMS
+        .sortedByDescending { it.first.length }
+        .firstOrNull { (term, _) ->
+            val t = term.lowercase()
+            val index = lower.indexOf(t)
+            if (index < 0) false
+            else {
+                val before = if (index == 0) ' ' else lower[index - 1]
+                val afterIndex = index + t.length
+                val after = if (afterIndex >= lower.length) ' ' else lower[afterIndex]
+                val leftOk = !before.isLetterOrDigit()
+                val rightOk = !after.isLetterOrDigit()
+                leftOk && rightOk
+            }
+        }
+}
 
 private fun ttsLanguageReady(context: Context) {
     // The fallback engine is configured when a reply needs to be spoken.
