@@ -701,7 +701,7 @@ private suspend fun requestEdgeVoice(context: Context, text: String): File = wit
         }
         val bytes = connection.inputStream.use { it.readBytes() }
         if (bytes.isEmpty()) throw IllegalStateException("Сервер вернул пустое аудио.")
-        File.createTempFile("flamer_voice_", ".mp3", context.cacheDir).also { it.writeBytes(bytes) }
+        File.createTempFile("flamer_voice_", ".wav", context.cacheDir).also { it.writeBytes(bytes) }
     } finally { connection.disconnect() }
 }
 
