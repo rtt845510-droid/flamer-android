@@ -687,7 +687,7 @@ private suspend fun requestEdgeVoice(context: Context, text: String): File = wit
     val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 20000
-        readTimeout = 60000
+        readTimeout = 120000
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
