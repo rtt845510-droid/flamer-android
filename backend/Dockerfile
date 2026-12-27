@@ -14,6 +14,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN mkdir -p /app/models \
     && curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx" -o /app/models/ru_RU-irina-medium.onnx \
     && curl -fL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json" -o /app/models/ru_RU-irina-medium.onnx.json
+RUN python -c "import io, wave; from piper import PiperVoice; b=io.BytesIO(); w=wave.open(b, 'wb'); PiperVoice.load('/app/models/ru_RU-irina-medium.onnx').synthesize_wav('Привет! Я Фламер.', w); w.close(); assert len(b.getvalue()) > 44"
 
 COPY app ./app
 
