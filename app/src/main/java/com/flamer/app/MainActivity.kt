@@ -280,23 +280,17 @@ private fun ChatScreen(
     val isDocked = sending || isTypingReply
 
     LaunchedEffect(sending, isTypingReply, lastAssistant) {
-        if (sending || isTypingReply) {
-            movingToCorner = sending
-            var previous = ""
-            while (true) {
-                val choices = if (sending) {
-                    listOf("thinking", "thinking_hard", "listening", "searching", "reading", "focus", "idea", "idle", "curious")
-                } else {
-                    listOf("talking", "explaining", "teach", "presenting", "pointing", "curious", "idle", "calm", "question")
-                }
-                val next = choices.filter { it != previous }.random()
-                buddyGesture = next
-                previous = next
-                kotlinx.coroutines.delay(kotlin.random.Random.nextLong(3000L, 5600L))
-            }
+        if (sending) {
+            movingToCorner = true
+            buddyGesture = "thinking"
+            kotlinx.coroutines.delay(1100L)
+            if (sending) buddyGesture = "thinking_hard"
+            kotlinx.coroutines.delay(1500L)
+            if (sending) buddyGesture = "searching"
         } else {
             movingToCorner = false
-            buddyGesture = lastAssistant?.let { gestureForText(it) } ?: "idle"
+            buddyGesture = if (isTypingReply) "talking"
+                else lastAssistant?.let { gestureForText(it) } ?: "idle"
         }
     }
 
@@ -346,10 +340,15 @@ private fun ChatScreen(
                     buddyX = maxX
                     buddyY = (maxY - 8f).coerceAtLeast(8f)
                     while (true) {
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(18000L, 29000L))
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(14000L, 22000L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
+                            val minSafeX = (maxX - 42f).coerceAtLeast(0f)
+                            val nextX = minSafeX + kotlin.random.Random.nextFloat() * (maxX - minSafeX).coerceAtLeast(0f)
+                            val nextY = 12f + kotlin.random.Random.nextFloat() * (maxY - 24f).coerceAtLeast(0f)
+                            buddyX = nextX
+                            buddyY = nextY
                             buddyGesture = listOf("curious", "idea", "question", "look", "wave").random()
-                            if (messages.isNotEmpty() && buddyHint == null && kotlin.random.Random.nextFloat() < 0.72f) {
+                            if (messages.isNotEmpty() && buddyHint == null && kotlin.random.Random.nextFloat() < 0.35f) {
                                 buddyHint = listOf(
                                     "О, интересная мысль. Продолжай!",
                                     "Хм… кажется, тут есть любопытная деталь.",
@@ -359,11 +358,11 @@ private fun ChatScreen(
                                     "О, вот это уже интересно!"
                                 ).random()
                             }
-                            buddyY = 8f
-                            kotlinx.coroutines.delay(4300L)
+                            kotlinx.coroutines.delay(3600L)
                             if (!isDocked && !termHintVisible && !draggingBuddy) {
+                                buddyX = maxX
                                 buddyY = (maxY - 8f).coerceAtLeast(8f)
-                                kotlinx.coroutines.delay(1700L)
+                                buddyGesture = "calm"
                             }
                         }
                     }
@@ -391,7 +390,7 @@ private fun ChatScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(start = 17.dp, end = 92.dp, top = 10.dp, bottom = 10.dp),
+                    modifier = Modifier.fillMaxSize().padding(start = 17.dp, end = 130.dp, top = 10.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(17.dp),
                     contentPadding = PaddingValues(top = if (isDocked || termHintVisible) 142.dp else 12.dp, bottom = 22.dp)
                 ) {
@@ -858,6 +857,7 @@ private fun VoiceScreen(
     var speaking by remember { mutableStateOf(false) }
     var lastSpokenReply by remember { mutableStateOf("") }
     var playbackGeneration by remember { mutableIntStateOf(0) }
+    var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
     val latestActive by rememberUpdatedState(active)
     val latestSending by rememberUpdatedState(sending)
@@ -979,10 +979,13 @@ private fun VoiceScreen(
         recognizer?.cancel()
         latestListening(false)
         speaking = true
+        latestError("")
         try {
             val audioFile = withContext(Dispatchers.IO) { requestEdgeVoice(context, reply) }
+            if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
             val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
                 ?: throw IllegalStateException("Сервер прислал MP3, но Android не смог его открыть.")
+            activePlayer = player
             try {
                 kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
                     player.setOnCompletionListener {
@@ -1001,39 +1004,50 @@ private fun VoiceScreen(
                     player.start()
                 }
             } finally {
+                if (activePlayer === player) activePlayer = null
                 try { player.release() } catch (_: Exception) {}
                 audioFile.delete()
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val reason = e.message ?: e.javaClass.simpleName
-            latestError("Живой голос временно недоступен: " + reason + ". Переключаюсь на голос телефона.")
-            var waitCount = 0
-            while (!ttsReady && waitCount < 40) {
-                kotlinx.coroutines.delay(100)
-                waitCount++
-            }
-            if (!ttsReady) throw IllegalStateException("Системный синтезатор речи не успел запуститься.")
-            val languageResult = tts.setLanguage(Locale("ru", "RU"))
-            if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                throw IllegalStateException("На телефоне не установлен русский голосовой пакет.")
-            }
-            kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) {
-                        if (continuation.isActive) continuation.resume(Unit)
-                    }
-                    override fun onError(utteranceId: String?) {
-                        if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Системный голос завершился с ошибкой.")))
-                    }
-                })
-                val result = tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_fallback")
-                if (result == TextToSpeech.ERROR && continuation.isActive) {
-                    continuation.resumeWith(Result.failure(IllegalStateException("Телефон отклонил запрос на озвучку.")))
+            if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
+            try {
+                latestError("Основной голос недоступен. Переключаюсь на голос телефона…")
+                var waitCount = 0
+                while (!ttsReady && waitCount < 40) {
+                    kotlinx.coroutines.delay(100)
+                    waitCount++
                 }
-                continuation.invokeOnCancellation { tts.stop() }
+                if (!ttsReady) throw IllegalStateException("Системный синтезатор речи не успел запуститься.")
+                val languageResult = tts.setLanguage(Locale("ru", "RU"))
+                if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    throw IllegalStateException("На телефоне не установлен русский голосовой пакет.")
+                }
+                tts.setSpeechRate(0.96f)
+                kotlinx.coroutines.withTimeout(60000L) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) {
+                                if (continuation.isActive) continuation.resume(Unit)
+                            }
+                            override fun onError(utteranceId: String?) {
+                                if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("Системный голос завершился с ошибкой.")))
+                            }
+                        })
+                        val result = tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "flamer_voice_fallback")
+                        if (result == TextToSpeech.ERROR && continuation.isActive) {
+                            continuation.resumeWith(Result.failure(IllegalStateException("Телефон отклонил запрос на озвучку.")))
+                        }
+                        continuation.invokeOnCancellation { tts.stop() }
+                    }
+                }
+                latestError("")
+            } catch (fallbackError: CancellationException) {
+                throw fallbackError
+            } catch (fallbackError: Exception) {
+                latestError("Не удалось озвучить ответ: " + (fallbackError.message ?: fallbackError.javaClass.simpleName))
             }
         } finally {
             speaking = false
@@ -1063,10 +1077,11 @@ private fun VoiceScreen(
                 if (!active) {
                     beginConversation()
                 } else if (speaking) {
+                    playbackGeneration++
+                    try { activePlayer?.stop() } catch (_: Exception) {}
                     tts.stop()
                     recognizer?.cancel()
                     latestListening(false)
-                    playbackGeneration++
                 } else if (!sending && !listening) {
                     startListening()
                 }
@@ -1115,6 +1130,7 @@ private fun VoiceScreen(
                 if (active) {
                     active = false
                     playbackGeneration++
+                    try { activePlayer?.stop() } catch (_: Exception) {}
                     tts.stop()
                     recognizer?.cancel()
                     latestListening(false)
