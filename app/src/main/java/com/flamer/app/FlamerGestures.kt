@@ -64,7 +64,19 @@ internal val GESTURE_POSES = mapOf(
     "rest" to GesturePose(.18f,.84f,.82f,.84f),
     "binky" to GesturePose(.015f,.16f,.985f,.16f),
     "peek" to GesturePose(.12f,.31f,.90f,.64f),
-    "wiggle" to GesturePose(.03f,.42f,.97f,.61f)
+    "wiggle" to GesturePose(.03f,.42f,.97f,.61f),
+    "stretch" to GesturePose(.10f,.26f,.90f,.26f),
+    "bounce" to GesturePose(.02f,.14f,.98f,.14f),
+    "dance" to GesturePose(.01f,.30f,.99f,.30f),
+    "yawn" to GesturePose(.18f,.82f,.82f,.82f),
+    "tilt" to GesturePose(.08f,.50f,.92f,.72f),
+    "look" to GesturePose(.06f,.62f,.98f,.43f),
+    "playful" to GesturePose(.02f,.35f,.97f,.60f),
+    "shy" to GesturePose(.22f,.62f,.78f,.62f),
+    "happy" to GesturePose(.05f,.24f,.95f,.24f),
+    "surprised" to GesturePose(.02f,.18f,.98f,.18f),
+    "laugh" to GesturePose(.10f,.42f,.90f,.42f),
+    "wink" to GesturePose(.08f,.70f,.92f,.35f)
 )
 
 private val GESTURE_RULES = listOf(
@@ -106,7 +118,14 @@ private val GESTURE_RULES = listOf(
     "secret" to listOf("между нами", "по секрету", "не рассказывай"),
     "goodbye" to listOf("пока", "до встречи", "увидимся", "спокойной ночи"),
     "welcome" to listOf("добро пожаловать", "привет", "здравствуй", "рад тебя видеть"),
-    "calm" to listOf("спокойно", "без паники", "не торопись", "по порядку")
+    "calm" to listOf("спокойно", "без паники", "не торопись", "по порядку"),
+    "happy" to listOf("рад", "рада", "приятно", "классно", "здорово"),
+    "excited" to listOf("восторг", "невероятно", "обалдеть", "вау"),
+    "surprised" to listOf("ого", "ничего себе", "неожиданно", "вот это да"),
+    "laugh" to listOf("ахаха", "хаха", "смешно", "😂", "🤣"),
+    "wink" to listOf("😉", "хитро", "между прочим"),
+    "shy" to listOf("неловко", "смущён", "смущен", "стесняюсь"),
+    "playful" to listOf("поиграем", "шалость", "подшутить", "игриво")
 )
 
 internal fun gestureForText(raw: String): String {
