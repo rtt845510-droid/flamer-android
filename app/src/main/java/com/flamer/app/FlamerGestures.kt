@@ -55,7 +55,14 @@ internal val GESTURE_POSES = mapOf(
     "motivate" to GesturePose(.04f,.32f,.96f,.32f),
     "teach" to GesturePose(.08f,.71f,.95f,.40f),
     "celebration" to GesturePose(.02f,.18f,.98f,.18f),
-    "thinking_hard" to GesturePose(.09f,.80f,.70f,.31f)
+    "thinking_hard" to GesturePose(.09f,.80f,.70f,.31f),
+    // Rabbit-inspired pet behaviors, translated into Flamer's own body language.
+    "sniff" to GesturePose(.12f,.58f,.78f,.52f),
+    "explore" to GesturePose(.04f,.58f,.96f,.62f),
+    "alert" to GesturePose(.08f,.30f,.92f,.30f),
+    "groom" to GesturePose(.28f,.48f,.72f,.48f),
+    "rest" to GesturePose(.18f,.84f,.82f,.84f),
+    "binky" to GesturePose(.015f,.16f,.985f,.16f)
 )
 
 private val GESTURE_RULES = listOf(
