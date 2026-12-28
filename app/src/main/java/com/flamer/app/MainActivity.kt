@@ -450,30 +450,28 @@ private fun ChatScreen(
             )
 
             if (messages.isEmpty()) {
-                Box(Modifier.fillMaxSize().padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                            .background(Brush.linearGradient(listOf(Color(0xFF20242A), Color(0xFF171A1F))))
-                            .padding(horizontal = 21.dp, vertical = 24.dp),
-                        horizontalAlignment = Alignment.Start,
-                        verticalArrangement = Arrangement.spacedBy(13.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        Text("ВАШЕ ПРОСТРАНСТВО", color = Orange, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                        Text("Давай начнём\nс чего-нибудь важного.", color = White, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Задай вопрос, обсуди идею или просто подумай вслух. Я на связи.", color = SoftText, fontSize = 14.sp, lineHeight = 21.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Text("МОЖНО НАЧАТЬ С ЭТОГО", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                        listOf("Помоги разобраться в сложной теме", "Давай придумаем новый проект", "Составь план на сегодня").forEach { prompt ->
-                            Surface(onClick = { onDraft(prompt) }, color = Color(0xFF252A31),
-                                shape = RoundedCornerShape(13.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Border.copy(alpha = 0.75f)),
-                                modifier = Modifier.fillMaxWidth()) {
-                                Row(Modifier.padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(prompt, color = SoftText, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                    Text("↗", color = Orange, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
+                        Text(
+                            "Привет, это Flamer",
+                            color = White,
+                            fontSize = 25.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Чем займёмся?",
+                            color = SoftText,
+                            fontSize = 17.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Normal
+                        )
                     }
                 }
             } else {
