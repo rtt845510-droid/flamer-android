@@ -330,7 +330,7 @@ private fun FlamerApp(context: Context) {
                                     val retryMessages = active?.messages.orEmpty()
                                     val promptIndex = retryMessages.indexOfLast { it.user }
                                     val previousContext = if (promptIndex > 0) retryMessages.take(promptIndex) else emptyList()
-                                    val answer = sendToFlamerCore(retryText, context, null, previousContext, reasoningEffort)
+                                    val answer = sendToFlamerCore(retryText, context, emptyList(), previousContext, reasoningEffort)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
