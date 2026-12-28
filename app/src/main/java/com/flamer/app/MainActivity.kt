@@ -215,6 +215,8 @@ private fun ChatScreen(
     var expandedTerm by remember { mutableStateOf(false) }
     var movingToCorner by remember { mutableStateOf(false) }
     var roamSteps by remember { mutableIntStateOf(0) }
+    var lastBuddyTapAt by remember { mutableLongStateOf(0L) }
+    val buddyReactionScope = rememberCoroutineScope()
     val smartTerm = remember(lastAssistant) { findExplainableTerm(lastAssistant.orEmpty()) }
     val termHintVisible = smartTerm != null && !sending && typingTarget == null
 
@@ -560,15 +562,28 @@ private fun ChatScreen(
                         )
                     }
                     .clickable {
-                        val lines = listOf(
-                            "О! Ты меня заметил 😄",
-                            "Я тут кое-что обдумывал. Есть идея!",
-                            "Хочешь, покажу, что мне показалось интересным?",
-                            "Я слушаю. И мне правда любопытно.",
-                            "Кажется, мы можем копнуть глубже 👀"
-                        )
-                        buddyHint = lines.random()
-                        buddyGesture = "curious"
+                        val now = System.currentTimeMillis()
+                        val isDoubleTap = now - lastBuddyTapAt in 1L..420L
+                        lastBuddyTapAt = now
+                        if (isDoubleTap) {
+                            buddyGesture = "love"
+                            buddyHint = listOf("Хи-хи! Это мне понравилось ❤️", "Обнимашки? 🔥", "Ого, двойное внимание! ❤️").random()
+                        } else {
+                            buddyGesture = "surprised"
+                            buddyHint = listOf(
+                                "Ой! Щекотно 😄",
+                                "О! Ты меня заметил!",
+                                "Я тут! Что будем делать?",
+                                "Ха, привет тебе 👋",
+                                "Люблю, когда ты заглядываешь."
+                            ).random()
+                        }
+                        buddyReactionScope.launch {
+                            kotlinx.coroutines.delay(if (isDoubleTap) 1500L else 650L)
+                            if (!sending && !draggingBuddy) buddyGesture = if (isDoubleTap) "happy" else "curious"
+                            kotlinx.coroutines.delay(1250L)
+                            if (!sending && !draggingBuddy) buddyGesture = lastAssistant?.let { gestureForText(it) } ?: "calm"
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -766,7 +781,7 @@ private fun FlameBuddy(
         0f, (2f * Math.PI).toFloat(),
         infiniteRepeatable(tween(
             durationMillis = when (mood) {
-                "excited", "happy" -> 2400
+                "excited", "happy", "love" -> 2400
                 "talking", "explaining", "teach", "presenting" -> 1700
                 "thinking", "thinking_hard", "curious", "idea" -> 4200
                 "listening" -> 3900
@@ -867,7 +882,7 @@ private fun FlameBuddy(
         val glowAlpha = when (mood) {
             "thinking", "thinking_hard", "analyze", "searching" -> 0.25f
             "talking", "listening", "explaining", "teach", "presenting" -> 0.30f
-            "excited", "happy", "laugh", "playful", "dance", "bounce", "celebrate", "success", "welcome" -> 0.38f
+            "excited", "happy", "laugh", "playful", "dance", "bounce", "celebrate", "success", "welcome", "love" -> 0.42f
             else -> 0.20f
         }
         drawCircle(Color(0xFFFF7139).copy(alpha = glowAlpha), w * (0.48f + wave * 0.010f), androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
@@ -914,25 +929,36 @@ private fun FlameBuddy(
         }
         drawPath(body, Brush.verticalGradient(listOf(Color(0xFFFFE8B8), Color(0xFFFFB45F), Color(0xFFFF7139), Color(0xFFC83D28))))
         drawOval(Color(0xFFFFE0A6).copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.48f + bob), androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.38f))
+        if (mood == "love") {
+            val heart = Path().apply {
+                moveTo(w * 0.50f, h * 0.22f)
+                cubicTo(w * 0.43f, h * 0.14f, w * 0.34f, h * 0.20f, w * 0.39f, h * 0.28f)
+                cubicTo(w * 0.42f, h * 0.33f, w * 0.50f, h * 0.37f, w * 0.50f, h * 0.37f)
+                cubicTo(w * 0.50f, h * 0.37f, w * 0.59f, h * 0.33f, w * 0.62f, h * 0.28f)
+                cubicTo(w * 0.67f, h * 0.20f, w * 0.57f, h * 0.14f, w * 0.50f, h * 0.22f)
+                close()
+            }
+            drawPath(heart, Color(0xFFFF6F91).copy(alpha = 0.96f))
+        }
 
         val eyeY = h * (if (mood in setOf("thinking", "thinking_hard", "analyze", "curious", "look", "tilt")) 0.525f else 0.55f) + bob
         val eyeW = w * when (mood) {
             "surprised", "alert", "bounce" -> 0.115f
             "curious", "peek", "look", "shy" -> 0.112f
-            "happy", "excited", "laugh", "binky", "playful" -> 0.108f
+            "happy", "excited", "laugh", "binky", "playful", "love" -> 0.108f
             "sleepy", "rest", "tired" -> 0.095f
             else -> 0.105f
         }
         val eyeMoodScale = when (mood) {
             "surprised", "alert", "curious", "peek", "look", "bounce" -> 1.22f
-            "happy", "excited", "laugh", "binky", "playful", "dance" -> 0.72f
+            "happy", "excited", "laugh", "binky", "playful", "dance", "love" -> 0.72f
             "shy", "wink" -> 0.62f
             "sleepy", "rest", "tired" -> 0.42f
             else -> 1f
         }
         val eyeH = (h * 0.11f * blink * eyeMoodScale).coerceAtLeast(h * 0.012f)
         val eyeOffset = when (mood) {
-            "happy", "excited", "celebrate", "success", "laugh", "binky" -> h * 0.015f
+            "happy", "excited", "celebrate", "success", "laugh", "binky", "love" -> h * 0.015f
             "curious", "peek", "look", "tilt" -> -h * 0.006f
             "shy" -> h * 0.012f
             else -> 0f
@@ -995,7 +1021,7 @@ private fun FlameBuddy(
         drawPath(leftBrow, browColor, style = browStroke)
         drawPath(rightBrow, browColor, style = browStroke)
 
-        if (mood in setOf("happy", "excited", "curious", "peek", "binky", "laugh", "playful", "shy", "dance")) {
+        if (mood in setOf("happy", "excited", "curious", "peek", "binky", "laugh", "playful", "shy", "dance", "love")) {
             drawCircle(Color(0xFFFF806B).copy(alpha = 0.24f), w * 0.045f, androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.66f + bob))
             drawCircle(Color(0xFFFF806B).copy(alpha = 0.24f), w * 0.045f, androidx.compose.ui.geometry.Offset(w * 0.71f, h * 0.66f + bob))
         }
