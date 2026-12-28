@@ -9,15 +9,13 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.flamer.app.v090"
+        applicationId = "com.flamer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.9.0"
-        buildConfigField("String", "FLAMER_API_BASE_URL", "\"${providers.gradleProperty("flamerApiBaseUrl").orElse("").get()}\"")
+        versionCode = 11
+        versionName = "0.9.1"
+        buildConfigField("String", "FLAMER_API_BASE_URL", "\"\u0024{providers.gradleProperty(\"flamerApiBaseUrl\").orElse(\"\").get()}\"")
     }
-
-    sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/flamerLogoRes"))
 
     buildFeatures {
         compose = true
@@ -34,27 +32,8 @@ android {
     }
 }
 
-val extractFlamerLogo by tasks.registering(Copy::class) {
-    val logoArchive = rootProject.file("flamer-logo.zip")
-    from(zipTree(logoArchive)) {
-        include("logoflamer.PNG")
-        rename { "flamer_logo.png" }
-    }
-    into(layout.buildDirectory.dir("generated/flamerLogoRes/drawable-nodpi"))
-    doFirst {
-        if (!logoArchive.exists()) {
-            throw GradleException("Не найден flamer-logo.zip в корне репозитория")
-        }
-    }
-}
-
-tasks.named("preBuild").configure {
-    dependsOn(extractFlamerLogo)
-}
-
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.10.01")
-    implementation(composeBom)
     androidTestImplementation(composeBom)
 
     implementation("androidx.activity:activity-compose:1.11.0")
