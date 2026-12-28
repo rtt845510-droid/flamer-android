@@ -93,6 +93,7 @@ class ChatRequest(BaseModel):
     history: list[HistoryMessage] = Field(default_factory=list, max_length=18)
     reasoning_effort: Literal["low", "medium", "high"] = "low"
     image_data: str | None = Field(default=None, max_length=10_000_000)
+    image_data_list: list[str] = Field(default_factory=list, max_length=3)
 
 class ChatResponse(BaseModel):
     reply: str
@@ -142,21 +143,24 @@ async def chat(request: ChatRequest):
 
     message_content = request.message.strip()
     selected_model = MODEL
-    if request.image_data:
-        match = re.fullmatch(r"data:(image/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)", request.image_data)
-        if not match:
-            raise HTTPException(status_code=400, detail="Не удалось прочитать изображение. Поддерживаются JPEG, PNG, WebP и GIF.")
-        mime_type, encoded = match.groups()
-        try:
-            image_bytes = base64.b64decode(encoded, validate=True)
-        except (binascii.Error, ValueError):
-            raise HTTPException(status_code=400, detail="Файл изображения повреждён.")
-        if not image_bytes or len(image_bytes) > MAX_IMAGE_BYTES:
-            raise HTTPException(status_code=413, detail="Изображение слишком большое. Максимальный размер — 7 МБ.")
-        message_content = [
-            {"type": "text", "text": request.message.strip() or "Проанализируй это изображение подробно."},
-            {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}},
-        ]
+    incoming_images = request.image_data_list or ([request.image_data] if request.image_data else [])
+    if len(incoming_images) > 3:
+        raise HTTPException(status_code=400, detail="Можно прикрепить не больше 3 фото.")
+    if incoming_images:
+        content_parts = [{"type": "text", "text": request.message.strip() or "Проанализируй все прикреплённые изображения подробно."}]
+        for image_data in incoming_images:
+            match = re.fullmatch(r"data:(image/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)", image_data)
+            if not match:
+                raise HTTPException(status_code=400, detail="Не удалось прочитать изображение. Поддерживаются JPEG, PNG, WebP и GIF.")
+            mime_type, encoded = match.groups()
+            try:
+                image_bytes = base64.b64decode(encoded, validate=True)
+            except (binascii.Error, ValueError):
+                raise HTTPException(status_code=400, detail="Файл изображения повреждён.")
+            if not image_bytes or len(image_bytes) > MAX_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail="Каждое изображение должно быть не больше 7 МБ.")
+            content_parts.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}})
+        message_content = content_parts
         selected_model = VISION_MODEL
 
     chat_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
