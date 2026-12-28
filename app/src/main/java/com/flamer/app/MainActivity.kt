@@ -187,7 +187,9 @@ private fun FlamerApp(context: Context) {
     var limitsLoading by remember { mutableStateOf(false) }
     var limitsError by remember { mutableStateOf<String?>(null) }
     var attachedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected -> attachedImages = selected.take(3) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected ->
+        attachedImages = (attachedImages + selected).distinct().take(3)
+    }
     var deleting by remember { mutableStateOf<String?>(null) }
     var clearingHistory by remember { mutableStateOf(false) }
     var historyQuery by remember { mutableStateOf("") }
