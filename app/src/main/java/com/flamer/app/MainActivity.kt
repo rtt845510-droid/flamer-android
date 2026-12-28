@@ -134,42 +134,66 @@ private fun writeChats(context: Context, chats: List<Session>) {
 
 @Composable
 private fun FlamerSplashScreen() {
-    val transition = rememberInfiniteTransition(label = "flamer_splash")
-    val pulse by transition.animateFloat(
-        initialValue = 0.72f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "splash_pulse"
-    )
-    val glow by transition.animateFloat(
-        initialValue = 0.12f,
-        targetValue = 0.42f,
-        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
-        label = "splash_glow"
-    )
-    Column(
-        Modifier.fillMaxSize().background(Bg).padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    val mascotRise = remember { Animatable(460f) }
+    val groupShift = remember { Animatable(58f) }
+    val dividerAlpha = remember { Animatable(0f) }
+    val titleAlpha = remember { Animatable(0f) }
+    val titleShift = remember { Animatable(12f) }
+    val mascotScale = remember { Animatable(0.82f) }
+
+    LaunchedEffect(Unit) {
+        mascotRise.animateTo(0f, animationSpec = tween(720, easing = FastOutCubicEasing))
+        mascotScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 190f))
+        kotlinx.coroutines.delay(360L)
+        groupShift.animateTo(0f, animationSpec = tween(620, easing = FastOutSlowInEasing))
+        dividerAlpha.animateTo(1f, animationSpec = tween(260))
+        titleShift.animateTo(0f, animationSpec = tween(420, easing = FastOutSlowInEasing))
+        titleAlpha.animateTo(1f, animationSpec = tween(420))
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Bg),
+        contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(176.dp)) {
-            drawCircle(Orange.copy(alpha = glow), radius = size.minDimension * 0.43f * pulse)
-            drawCircle(Orange.copy(alpha = 0.16f), radius = size.minDimension * 0.31f)
-            drawCircle(Color(0xFFFFB27F), radius = size.minDimension * 0.20f * pulse)
-            drawCircle(Color(0xFF171A1F), radius = size.minDimension * 0.13f)
+        Row(
+            modifier = Modifier
+                .wrapContentWidth()
+                .graphicsLayer { translationX = groupShift.value * density },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(19.dp)
+        ) {
+            Image(
+                painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
+                contentDescription = "Огонёк FLAMER",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(112.dp)
+                    .graphicsLayer {
+                        translationY = mascotRise.value * density
+                        scaleX = mascotScale.value
+                        scaleY = mascotScale.value
+                    }
+            )
+            Box(
+                Modifier
+                    .width(2.dp)
+                    .height(48.dp)
+                    .graphicsLayer { alpha = dividerAlpha.value }
+                    .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(2.dp))
+            )
+            Text(
+                "FLAMER",
+                modifier = Modifier.graphicsLayer {
+                    alpha = titleAlpha.value
+                    translationX = titleShift.value * density
+                },
+                color = Color.White,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 3.2.sp,
+                maxLines = 1
+            )
         }
-        Spacer(Modifier.height(24.dp))
-        Text("FLAMER", color = White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 5.sp)
-        Spacer(Modifier.height(8.dp))
-        Text("ТВОЙ AI-КОМПАНЬОН", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(36.dp))
-        LinearProgressIndicator(
-            modifier = Modifier.width(92.dp).height(3.dp).clip(CircleShape),
-            color = Orange,
-            trackColor = Border
-        )
-        Spacer(Modifier.height(24.dp))
-        Text("by FLAMER TEAM", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
     }
 }
 
@@ -1083,28 +1107,61 @@ private fun FlameBuddy(
                 w * (0.90f - rightPose - wave2 * 0.012f),
                 h * (0.66f + rightPose * 0.72f) + bob
             )
-            val armBrush = Brush.linearGradient(
-                listOf(Color(0xFFFFD49A), Color(0xFFF08A4B), Color(0xFFE45A32))
-            )
+            // Compact articulated robot arms: graphite shells, orange joint rings and small grippers.
+            val shell = Color(0xFF252A31)
+            val shellEdge = Color(0xFF59616C)
+            val jointOrange = Color(0xFFF08A4B)
+            val innerMetal = Color(0xFF9BA3AD)
             val armStroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = w * 0.075f,
+                width = w * 0.052f,
                 cap = StrokeCap.Round,
                 join = androidx.compose.ui.graphics.StrokeJoin.Round
             )
-            val leftArm = Path().apply {
-                moveTo(leftShoulder.x, leftShoulder.y)
-                cubicTo(w * 0.10f, h * 0.62f + bob, leftHand.x - w * 0.05f, leftHand.y + h * 0.10f, leftHand.x, leftHand.y)
+            fun drawRobotArm(start: androidx.compose.ui.geometry.Offset, hand: androidx.compose.ui.geometry.Offset, side: Float) {
+                val elbow = androidx.compose.ui.geometry.Offset(
+                    start.x + (hand.x - start.x) * 0.56f + side * w * 0.025f,
+                    start.y + (hand.y - start.y) * 0.42f
+                )
+                val armPath = Path().apply {
+                    moveTo(start.x, start.y)
+                    quadraticTo(elbow.x, elbow.y, hand.x, hand.y)
+                }
+                drawPath(armPath, shell, style = armStroke)
+                drawPath(
+                    armPath,
+                    jointOrange.copy(alpha = 0.95f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = w * 0.012f,
+                        cap = StrokeCap.Round
+                    )
+                )
+                // Shoulder and elbow pivots.
+                drawCircle(shellEdge, w * 0.043f, start)
+                drawCircle(jointOrange, w * 0.027f, start)
+                drawCircle(Color(0xFF171B20), w * 0.014f, start)
+                drawCircle(shellEdge, w * 0.036f, elbow)
+                drawCircle(jointOrange, w * 0.022f, elbow)
+                drawCircle(Color(0xFF171B20), w * 0.011f, elbow)
+                // Small two-prong gripper instead of a human-like hand.
+                drawCircle(shell, w * 0.042f, hand)
+                drawCircle(shellEdge, w * 0.031f, hand)
+                drawCircle(jointOrange, w * 0.013f, hand)
+                val fingerLength = w * 0.060f
+                val fingerStroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = w * 0.023f,
+                    cap = StrokeCap.Round
+                )
+                val direction = if (side < 0f) -1f else 1f
+                val upper = androidx.compose.ui.geometry.Offset(hand.x + direction * fingerLength * 0.68f, hand.y - fingerLength * 0.72f)
+                val lower = androidx.compose.ui.geometry.Offset(hand.x + direction * fingerLength * 0.68f, hand.y + fingerLength * 0.72f)
+                drawLine(shellEdge, hand, upper, strokeWidth = w * 0.032f, cap = StrokeCap.Round)
+                drawLine(shellEdge, hand, lower, strokeWidth = w * 0.032f, cap = StrokeCap.Round)
+                drawLine(jointOrange, upper, androidx.compose.ui.geometry.Offset(upper.x + direction * fingerLength * 0.34f, upper.y - fingerLength * 0.12f), style = fingerStroke)
+                drawLine(jointOrange, lower, androidx.compose.ui.geometry.Offset(lower.x + direction * fingerLength * 0.34f, lower.y + fingerLength * 0.12f), style = fingerStroke)
+                drawCircle(innerMetal.copy(alpha = 0.75f), w * 0.006f, androidx.compose.ui.geometry.Offset(hand.x - w * 0.006f, hand.y - w * 0.006f))
             }
-            val rightArm = Path().apply {
-                moveTo(rightShoulder.x, rightShoulder.y)
-                cubicTo(w * 0.90f, h * 0.62f + bob, rightHand.x + w * 0.05f, rightHand.y + h * 0.10f, rightHand.x, rightHand.y)
-            }
-            drawPath(leftArm, armBrush, style = armStroke)
-            drawPath(rightArm, armBrush, style = armStroke)
-            drawCircle(Color(0xFFFFD49A), w * 0.052f, leftHand)
-            drawCircle(Color(0xFFFFD49A), w * 0.052f, rightHand)
-            drawCircle(Color.White.copy(alpha = 0.42f), w * 0.016f, androidx.compose.ui.geometry.Offset(leftHand.x - w * 0.012f, leftHand.y - h * 0.012f))
-            drawCircle(Color.White.copy(alpha = 0.42f), w * 0.016f, androidx.compose.ui.geometry.Offset(rightHand.x - w * 0.012f, rightHand.y - h * 0.012f))
+            drawRobotArm(leftShoulder, leftHand, -1f)
+            drawRobotArm(rightShoulder, rightHand, 1f)
 
             if (accentVisible) {
                 val sparkleAlpha = (0.55f + wave * 0.25f).coerceIn(0.2f, 0.9f)
