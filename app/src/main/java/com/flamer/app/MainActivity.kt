@@ -96,11 +96,36 @@ class MainActivity : ComponentActivity() {
                 onBackground = White, onSurface = White
             )) {
                 var splashVisible by remember { mutableStateOf(true) }
-                LaunchedEffect(Unit) { kotlinx.coroutines.delay(1900L); splashVisible = false }
+                LaunchedEffect(Unit) { kotlinx.coroutines.delay(3100L); splashVisible = false }
                 if (splashVisible) FlamerSplashScreen() else FlamerApp(applicationContext)
             }
         }
     }
+}
+
+
+private data class AiModelOption(
+    val id: String,
+    val name: String,
+    val providerLabel: String,
+    val available: Boolean,
+    val unavailableReason: String,
+    val usedTokens: Int
+)
+
+private fun parseModelOptions(array: JSONArray?): List<AiModelOption> {
+    if (array == null) return listOf(AiModelOption("flamer-groq", "FLAMER Core", "Groq", true, "", 0))
+    return (0 until array.length()).mapNotNull { index ->
+        val item = array.optJSONObject(index) ?: return@mapNotNull null
+        AiModelOption(
+            id = item.optString("id"),
+            name = item.optString("name"),
+            providerLabel = item.optString("provider").replaceFirstChar { it.uppercase() },
+            available = item.optBoolean("available"),
+            unavailableReason = item.optString("unavailable_reason"),
+            usedTokens = item.optInt("used_tokens_today")
+        )
+    }.filter { it.id.isNotBlank() }
 }
 
 private fun readChats(context: Context): List<Session> = try {
@@ -135,7 +160,7 @@ private fun writeChats(context: Context, chats: List<Session>) {
 @Composable
 private fun FlamerSplashScreen() {
     val mascotRise = remember { Animatable(460f) }
-    val groupShift = remember { Animatable(58f) }
+    val groupShift = remember { Animatable(90f) }
     val dividerAlpha = remember { Animatable(0f) }
     val titleAlpha = remember { Animatable(0f) }
     val titleShift = remember { Animatable(12f) }
@@ -207,6 +232,9 @@ private fun FlamerApp(context: Context) {
     var reasoningEffort by remember {
         mutableStateOf(context.getSharedPreferences(PREFS, 0).getString("reasoning_effort", "low") ?: "low")
     }
+    var selectedModelId by remember {
+        mutableStateOf(context.getSharedPreferences(PREFS, 0).getString("model_id", "flamer-groq") ?: "flamer-groq")
+    }
     var limitsJson by remember { mutableStateOf<JSONObject?>(null) }
     var limitsLoading by remember { mutableStateOf(false) }
     var limitsError by remember { mutableStateOf<String?>(null) }
@@ -220,6 +248,12 @@ private fun FlamerApp(context: Context) {
     var historyImportStatus by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val active = chats.firstOrNull { it.id == activeId }
+    val modelOptions = remember(limitsJson) { parseModelOptions(limitsJson?.optJSONArray("models")) }
+
+    LaunchedEffect(Unit) {
+        try { limitsJson = fetchFlamerLimits(context) }
+        catch (e: Exception) { limitsError = e.message ?: "Не удалось получить список моделей" }
+    }
 
     fun persist() = writeChats(context, chats.toList())
     fun createChat() {
@@ -335,7 +369,7 @@ private fun FlamerApp(context: Context) {
                                             saveMessages(id, updated)
                                         }
                                     }
-                                    val answer = sendToFlamerCore(promptText, context, imagesToSend, old, reasoningEffort)
+                                    val answer = sendToFlamerCore(promptText, context, imagesToSend, old, reasoningEffort, selectedModelId)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -356,7 +390,7 @@ private fun FlamerApp(context: Context) {
                                     val retryMessages = active?.messages.orEmpty()
                                     val promptIndex = retryMessages.indexOfLast { it.user }
                                     val previousContext = if (promptIndex > 0) retryMessages.take(promptIndex) else emptyList()
-                                    val answer = sendToFlamerCore(retryText, context, emptyList(), previousContext, reasoningEffort)
+                                    val answer = sendToFlamerCore(retryText, context, emptyList(), previousContext, reasoningEffort, selectedModelId)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -371,6 +405,12 @@ private fun FlamerApp(context: Context) {
                 onReasoningEffort = {
                     reasoningEffort = it
                     context.getSharedPreferences(PREFS, 0).edit().putString("reasoning_effort", it).apply()
+                },
+                selectedModelId = selectedModelId,
+                modelOptions = modelOptions,
+                onSelectModel = {
+                    selectedModelId = it
+                    context.getSharedPreferences(PREFS, 0).edit().putString("model_id", it).apply()
                 }
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, historyQuery, { historyQuery = it }, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
@@ -424,7 +464,8 @@ private fun ChatScreen(
     modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
     sending: Boolean, imageUris: List<Uri>, onPickImage: () -> Unit, onClearImage: () -> Unit,
     onNew: () -> Unit, onSend: () -> Unit, onRetry: (String) -> Unit,
-    reasoningEffort: String, onReasoningEffort: (String) -> Unit
+    reasoningEffort: String, onReasoningEffort: (String) -> Unit,
+    selectedModelId: String, modelOptions: List<AiModelOption>, onSelectModel: (String) -> Unit
 ) {
     val imageAttached = imageUris.isNotEmpty()
     val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
@@ -846,6 +887,7 @@ private fun ChatScreen(
                     onDismissRequest = { reasoningMenuOpen = false },
                     modifier = Modifier.background(Panel)
                 ) {
+                    Text("РЕЖИМ МЫШЛЕНИЯ", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp), letterSpacing = 1.sp)
                     listOf("low" to "Быстро", "medium" to "Баланс", "high" to "Глубоко").forEach { (value, label) ->
                         DropdownMenuItem(
                             text = {
@@ -860,6 +902,28 @@ private fun ChatScreen(
                             },
                             onClick = { onReasoningEffort(value); reasoningMenuOpen = false },
                             trailingIcon = { if (reasoningEffort == value) Text("✓", color = Orange) }
+                        )
+                    }
+                    Divider(color = Border, modifier = Modifier.padding(vertical = 5.dp))
+                    Text("МОДЕЛЬ", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp), letterSpacing = 1.sp)
+                    modelOptions.forEach { model ->
+                        DropdownMenuItem(
+                            enabled = model.available,
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(model.name, color = if (selectedModelId == model.id) Orange else if (model.available) White else Muted, fontSize = 12.sp)
+                                    Text(
+                                        when {
+                                            !model.available -> model.unavailableReason.ifBlank { "Недоступна" }
+                                            model.usedTokens > 0 -> "${model.providerLabel} · ${model.usedTokens} токенов сегодня"
+                                            else -> "${model.providerLabel} · фото поддерживаются"
+                                        },
+                                        color = Muted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
+                            onClick = { onSelectModel(model.id); reasoningMenuOpen = false },
+                            trailingIcon = { if (selectedModelId == model.id) Text("✓", color = Orange) }
                         )
                     }
                 }
@@ -1400,7 +1464,7 @@ private fun SettingsScreen(
         Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("FLAMER AI CORE", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-                Text("Groq · AI Core", color = White, fontSize = 15.sp)
+                Text("Groq + OpenRouter · AI Core", color = White, fontSize = 15.sp)
                 Surface(color = Color(0xFF22262C), shape = RoundedCornerShape(50.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(if (error == null && limits != null) Color(0xFF79B58C) else if (loading) Orange else Color(0xFFE07B65)))
@@ -1415,8 +1479,8 @@ private fun SettingsScreen(
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("ЛИМИТЫ GROQ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-                        Text("Данные из последних заголовков Groq", color = White, fontSize = 14.sp)
+                        Text("ОБЩИЕ И МОДЕЛЬНЫЕ ЛИМИТЫ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                        Text("Использование FLAMER и остатки провайдеров", color = White, fontSize = 14.sp)
                     }
                     TextButton(onClick = onRefresh, enabled = !loading) { Text(if (loading) "Загрузка…" else "Обновить", color = Orange) }
                 }
@@ -1467,7 +1531,21 @@ private fun SettingsScreen(
                         Text("Точные таймеры появятся после первого ответа модели.", color = SoftText, fontSize = 10.sp)
                     }
                     Divider(color = Border)
-                    Text("ИСПОЛЬЗОВАНИЕ FLAMER СЕГОДНЯ (UTC)", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("ПО МОДЕЛЯМ СЕГОДНЯ (UTC)", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    val modelArray = limits.optJSONArray("models") ?: JSONArray()
+                    if (modelArray.length() == 0) Text("Статистика моделей появится после обновления.", color = Muted, fontSize = 11.sp)
+                    for (i in 0 until modelArray.length()) {
+                        val item = modelArray.optJSONObject(i) ?: continue
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(item.optString("name"), color = White, fontSize = 12.sp)
+                                Text("${item.optInt("requests_today")} запросов · ${item.optInt("used_tokens_today")} токенов", color = Muted, fontSize = 10.sp)
+                            }
+                            Text(if (item.optBoolean("available")) "ДОСТУПНА" else "НЕДОСТУПНА", color = if (item.optBoolean("available")) Color(0xFF79B58C) else Color(0xFFE07B65), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Divider(color = Border)
+                    Text("ОБЩЕЕ ИСПОЛЬЗОВАНИЕ FLAMER СЕГОДНЯ (UTC)", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Text("Запросы: ${limits.optInt("requests_used_by_flamer_today")}", color = White, fontSize = 13.sp)
                     Text("Токены: ${limits.optInt("total_tokens_used_by_flamer_today")}  ·  вход: ${limits.optInt("input_tokens_used_by_flamer_today")}  ·  ответ: ${limits.optInt("output_tokens_used_by_flamer_today")}", color = White, fontSize = 13.sp)
                     Text("Счётчик учитывает запросы через FLAMER. Запросы других приложений с тем же Groq-ключом сюда не входят. На бесплатном Render счётчик может сброситься при перезапуске сервера.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
@@ -1578,6 +1656,7 @@ private suspend fun sendToFlamerCore(
     imageUris: List<Uri> = emptyList(),
     previousMessages: List<Msg> = emptyList(),
     reasoningEffort: String = "low",
+    modelId: String = "flamer-groq",
 ): String = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
@@ -1602,6 +1681,7 @@ private suspend fun sendToFlamerCore(
         val body = JSONObject().put("message", message)
             .put("history", history)
             .put("reasoning_effort", reasoningEffort)
+            .put("model_id", modelId)
         if (imageUris.size > 3) throw IllegalArgumentException("Можно прикрепить не больше 3 фото.")
         if (imageUris.isNotEmpty()) {
             val encodedImages = JSONArray()
