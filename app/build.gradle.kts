@@ -14,10 +14,8 @@ android {
         targetSdk = 36
         versionCode = 10
         versionName = "0.9.0"
-        buildConfigField("String", "FLAMER_API_BASE_URL", "\"${providers.gradleProperty("flamerApiBaseUrl").orElse("").get()}\"")
+        buildConfigField("String", "FLAMER_API_BASE_URL", "\"\u0024{providers.gradleProperty(\"flamerApiBaseUrl\").orElse(\"\").get()}\"")
     }
-
-    sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/flamerLogoRes"))
 
     buildFeatures {
         compose = true
@@ -32,24 +30,6 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-}
-
-val extractFlamerLogo by tasks.registering(Copy::class) {
-    val logoArchive = rootProject.file("flamer-logo.zip")
-    from(zipTree(logoArchive)) {
-        include("logoflamer.PNG")
-        rename { "flamer_logo.png" }
-    }
-    into(layout.buildDirectory.dir("generated/flamerLogoRes/drawable-nodpi"))
-    doFirst {
-        if (!logoArchive.exists()) {
-            throw GradleException("Не найден flamer-logo.zip в корне репозитория")
-        }
-    }
-}
-
-tasks.named("preBuild").configure {
-    dependsOn(extractFlamerLogo)
 }
 
 dependencies {
