@@ -1,3 +1,4 @@
+// FLAMER launcher artwork is provided by app/src/main/res/drawable/flamer_logo.xml.
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
