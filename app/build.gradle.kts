@@ -14,7 +14,7 @@ android {
         targetSdk = 36
         versionCode = 10
         versionName = "0.9.0"
-        buildConfigField("String", "FLAMER_API_BASE_URL", "\"\u0024{providers.gradleProperty(\"flamerApiBaseUrl\").orElse(\"\").get()}\"")
+        buildConfigField("String", "FLAMER_API_BASE_URL", "\"${providers.gradleProperty("flamerApiBaseUrl").orElse("").get()}\"")
     }
 
     buildFeatures {
