@@ -250,6 +250,15 @@ private fun FlamerApp(context: Context) {
     val active = chats.firstOrNull { it.id == activeId }
     val modelOptions = remember(limitsJson) { parseModelOptions(limitsJson?.optJSONArray("models")) }
 
+    LaunchedEffect(modelOptions, limitsJson) {
+        if (limitsJson != null && modelOptions.none { it.id == selectedModelId && it.available }) {
+            modelOptions.firstOrNull { it.available }?.let { fallback ->
+                selectedModelId = fallback.id
+                context.getSharedPreferences(PREFS, 0).edit().putString("model_id", fallback.id).apply()
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         try { limitsJson = fetchFlamerLimits(context) }
         catch (e: Exception) { limitsError = e.message ?: "Не удалось получить список моделей" }
@@ -1458,7 +1467,7 @@ private fun SettingsScreen(
             kotlinx.coroutines.delay(1000L)
         }
     }
-    val provider = limits?.optJSONObject("provider_limits")
+    val provider = limits?.optJSONObject("provider_limits")?.optJSONObject("flamer-groq")
     val providerSampleAt = limits?.optLong("provider_limits_updated_at_epoch_ms", 0L) ?: 0L
     val requestReset = provider?.optString("requests_reset").orEmpty()
     val tokenReset = provider?.optString("tokens_reset").orEmpty()
