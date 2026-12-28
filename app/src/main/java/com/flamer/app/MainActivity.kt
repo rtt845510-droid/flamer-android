@@ -22,6 +22,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -345,7 +346,8 @@ private fun FlamerApp(context: Context) {
 private fun ChatScreen(
     modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
     sending: Boolean, imageUri: Uri?, onPickImage: () -> Unit, onClearImage: () -> Unit,
-    onNew: () -> Unit, onSend: () -> Unit, onRetry: (String) -> Unit
+    onNew: () -> Unit, onSend: () -> Unit, onRetry: (String) -> Unit,
+    reasoningEffort: String, onReasoningEffort: (String) -> Unit
 ) {
     val imageAttached = imageUri != null
     val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
@@ -508,9 +510,29 @@ private fun ChatScreen(
                                     shape = RoundedCornerShape(topStart = 21.dp, topEnd = 21.dp, bottomStart = 21.dp, bottomEnd = 7.dp),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Orange.copy(alpha = 0.28f))
                                 ) {
-                                    SelectionContainer {
-                                        Text(msg.text, color = Color(0xFFF0EFED), fontSize = 14.sp, lineHeight = 22.sp,
-                                            modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 12.dp))
+                                    Column(
+                                        Modifier.widthIn(max = 300.dp).padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        msg.imagePath?.let { path ->
+                                            val imageBitmap = remember(path) {
+                                                try { BitmapFactory.decodeFile(path)?.asImageBitmap() } catch (_: Exception) { null }
+                                            }
+                                            if (imageBitmap != null) {
+                                                Image(
+                                                    bitmap = imageBitmap,
+                                                    contentDescription = "Прикреплённое фото",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(13.dp))
+                                                )
+                                            }
+                                        }
+                                        if (msg.text.isNotBlank()) {
+                                            SelectionContainer {
+                                                Text(msg.text, color = Color(0xFFF0EFED), fontSize = 14.sp, lineHeight = 22.sp,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -629,13 +651,42 @@ private fun ChatScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = Panel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
                     Row(Modifier.padding(7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (previewBitmap != null) Image(previewBitmap, null, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
+                        if (previewBitmap != null) Image(previewBitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
                         else Icon(Icons.Default.AddPhotoAlternate, null, tint = Orange, modifier = Modifier.size(28.dp))
-                        Text("Фото готово к отправке", color = SoftText, fontSize = 12.sp)
+                        Text("Фото прикреплено", color = SoftText, fontSize = 12.sp)
                         TextButton(onClick = onClearImage) { Text("Убрать", color = Orange) }
                     }
                 }
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text("МЫШЛЕНИЕ", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+            listOf("low" to "Быстро", "medium" to "Баланс", "high" to "Глубоко").forEach { (value, label) ->
+                FilterChip(
+                    selected = reasoningEffort == value,
+                    onClick = { onReasoningEffort(value) },
+                    label = { Text(label, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF3A2A22),
+                        selectedLabelColor = Color(0xFFFFC5A8),
+                        containerColor = Panel,
+                        labelColor = Muted
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = reasoningEffort == value,
+                        borderColor = Border,
+                        selectedBorderColor = Orange.copy(alpha = 0.55f)
+                    )
+                )
+            }
+        }
+        if (reasoningEffort == "high") {
+            Text("Глубокое мышление использует больше токенов и может отвечать дольше.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 20.dp))
         }
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1397,6 +1448,25 @@ private fun formatGroqResetCountdown(raw: String, sampledAt: Long, now: Long): S
 }
 
 
+private fun saveChatImage(context: Context, uri: Uri): String {
+    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: throw IllegalStateException("Не удалось сохранить прикреплённое фото.")
+    if (bytes.isEmpty() || bytes.size > 7 * 1024 * 1024) {
+        throw IllegalArgumentException("Размер фото должен быть не больше 7 МБ.")
+    }
+    val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+    val extension = when (mime) {
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        else -> "jpg"
+    }
+    val directory = File(context.filesDir, "chat_images").apply { mkdirs() }
+    val target = File(directory, "${UUID.randomUUID()}.$extension")
+    target.writeBytes(bytes)
+    return target.absolutePath
+}
+
 private suspend fun fetchFlamerLimits(context: Context): JSONObject = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
@@ -1419,6 +1489,7 @@ private suspend fun sendToFlamerCore(
     context: Context,
     imageUri: Uri? = null,
     previousMessages: List<Msg> = emptyList(),
+    reasoningEffort: String = "low",
 ): String = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
@@ -1438,7 +1509,9 @@ private suspend fun sendToFlamerCore(
                     .put("content", content))
             }
         }
-        val body = JSONObject().put("message", message).put("history", history)
+        val body = JSONObject().put("message", message)
+            .put("history", history)
+            .put("reasoning_effort", reasoningEffort)
         if (imageUri != null) {
             val mime = context.contentResolver.getType(imageUri) ?: "image/jpeg"
             if (mime !in setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")) throw IllegalArgumentException("Поддерживаются фото JPEG, PNG, WebP и GIF.")
