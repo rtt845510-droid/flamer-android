@@ -250,6 +250,7 @@ async def chat(request: ChatRequest):
         payload["reasoning_effort"] = request.reasoning_effort
     else:
         payload["max_tokens"] = output_limit
+        payload["reasoning"] = {"effort": request.reasoning_effort}
 
     started = time.perf_counter()
     try:
