@@ -277,7 +277,7 @@ private fun ChatScreen(
 
     val isTypingReply = typingTarget != null && typingTarget == lastAssistant && !sending
     // Flamer stays at his lower-right home while thinking and replying.
-    val isDocked = false
+    val isDocked = sending || isTypingReply
 
     LaunchedEffect(sending, isTypingReply, lastAssistant) {
         if (sending) {
