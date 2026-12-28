@@ -112,7 +112,7 @@ def _block_model(model_id, reason, until_ms=None):
     stats = _model_usage(model_id)
     if until_ms is None:
         until_ms = int(time.time() * 1000) + 10 * 60 * 1000
-    stats["blocked_until_epoch_ms"] = until_ms
+    stats["blocked_until_epoch_ms"] = max(int(stats.get("blocked_until_epoch_ms") or 0), int(until_ms))
     stats["blocked_reason"] = reason
 
 SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компаньон пользователя.
@@ -245,10 +245,13 @@ async def chat(request: ChatRequest):
         endpoint = OPENROUTER_URL
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
                    "HTTP-Referer": "https://flamer-ai-core.onrender.com", "X-Title": "FLAMER"}
-    payload = {"model": selected_model, "messages": chat_messages, "stream": False,
-               "max_tokens": 4096 if request.reasoning_effort == "high" else 3072 if request.reasoning_effort == "medium" else 2048}
+    output_limit = 4096 if request.reasoning_effort == "high" else 3072 if request.reasoning_effort == "medium" else 2048
+    payload = {"model": selected_model, "messages": chat_messages, "stream": False}
     if selected["provider"] == "groq":
+        payload["max_completion_tokens"] = output_limit
         payload["reasoning_effort"] = request.reasoning_effort
+    else:
+        payload["max_tokens"] = output_limit
 
     started = time.perf_counter()
     try:
