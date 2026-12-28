@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import java.text.SimpleDateFormat
@@ -534,6 +535,7 @@ private fun ChatScreen(
                         )
                     }
                     .clickable {
+                        buddyIsPinned = false
                         buddyMood = listOf("wave", "happy", "wink", "dance", "surprised", "love").random()
                         buddyMoodEvent++
                     }
