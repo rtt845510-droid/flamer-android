@@ -691,8 +691,6 @@ private fun ChatScreen(
                     )
                 }
             }
-
-            }
         }
 
         if (imageUri != null) {
@@ -1230,7 +1228,7 @@ private fun HistoryScreen(
     modifier: Modifier, chats: List<Session>, query: String, onQuery: (String) -> Unit,
     onOpen: (String) -> Unit, onDelete: (String) -> Unit, onNew: () -> Unit
 ) {
-    val filtered = chats.filter { query.isBlank() || it.title.contains(query, true) || it.messages.lastOrNull()?.text?.contains(query, true) == true }
+    val filtered = chats.filter { it.messages.isNotEmpty() && (query.isBlank() || it.title.contains(query, true) || it.messages.lastOrNull()?.text?.contains(query, true) == true) }
     val grouped = filtered.groupBy { historyGroup(it.updated) }
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
