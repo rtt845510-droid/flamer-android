@@ -319,10 +319,15 @@ private fun ChatScreen(
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
                             // Most of the time Flamer chooses calm, small gestures.
                             // Energetic moves remain, but happen less often so he feels settled.
-                            val action = if (kotlin.random.Random.nextFloat() < 0.82f) {
+                            // Every now and then he pauses his own wandering to check in,
+                            // as if noticing the person on the other side of the screen.
+                            val glanceAtUser = kotlin.random.Random.nextFloat() < 0.16f
+                            val action = if (glanceAtUser) {
+                                "look"
+                            } else if (kotlin.random.Random.nextFloat() < 0.82f) {
                                 listOf(
                                     "sniff", "explore", "groom", "rest", "curious",
-                                    "peek", "stretch", "yawn", "tilt", "look", "shy", "calm"
+                                    "peek", "stretch", "yawn", "tilt", "shy", "calm"
                                 ).random()
                             } else {
                                 listOf(
@@ -342,7 +347,9 @@ private fun ChatScreen(
                                 buddyX = homeX
                                 buddyY = homeY
                                 roamSteps = 0
-                                buddyGesture = if (action in listOf("rest", "sleepy", "yawn")) action else "calm"
+                                // At home he visibly settles instead of instantly choosing
+                                // another destination: a small rest, sleepy blink or yawn.
+                                buddyGesture = listOf("rest", "rest", "sleepy", "yawn").random()
                             } else {
                                 val safeX = (maxX - 88f).coerceAtLeast(8f)
                                 val safeY = (maxY - 88f).coerceAtLeast(8f)
@@ -370,10 +377,18 @@ private fun ChatScreen(
                                 "surprised" -> 1250L
                                 "laugh" -> 1700L
                                 "wink" -> 1250L
+                                "look" -> 2300L
                                 else -> 1800L
                             }
 
-                            if (hasMessages && !hasBuddyHint &&
+                            if (hasMessages && !hasBuddyHint && glanceAtUser &&
+                                kotlin.random.Random.nextFloat() < 0.34f) {
+                                buddyHint = listOf(
+                                    "Эй, я тут. Как ты? 👀",
+                                    "На секунду отвлёкся, проверяю, всё ли хорошо.",
+                                    "Просто хотел на тебя взглянуть 🔥"
+                                ).random()
+                            } else if (hasMessages && !hasBuddyHint &&
                                 kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.22f else 0.06f) {
                                 buddyHint = listOf(
                                     "О, что это у нас? 👀",
