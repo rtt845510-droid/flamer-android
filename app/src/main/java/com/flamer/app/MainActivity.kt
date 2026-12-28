@@ -59,6 +59,8 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -72,15 +74,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
-private val Bg = Color(0xFF0D0F12)
-private val Panel = Color(0xFF171A1F)
-private val Raised = Color(0xFF20242A)
-private val Orange = Color(0xFFE58A5B)
-private val White = Color(0xFFF3F0ED)
-private val Muted = Color(0xFF9299A3)
-private val Border = Color(0xFF2A2F36)
-private val SoftText = Color(0xFFBCC1C8)
 private const val PREFS = "flamer_chats"
 private const val DATA = "sessions"
 
@@ -264,10 +260,10 @@ private fun FlamerApp(context: Context) {
     Scaffold(
         containerColor = Bg,
         bottomBar = {
-            NavigationBar(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars), containerColor = Color(0xFF111419), contentColor = White, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
+            NavigationBar(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars), containerColor = Bg, contentColor = White, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
                 val navColors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Orange, selectedTextColor = White,
-                    indicatorColor = Color(0xFF33271F),
+                    indicatorColor = AccentSoft,
                     unselectedIconColor = Muted, unselectedTextColor = Muted
                 )
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
@@ -446,7 +442,7 @@ private fun ChatScreen(
             }
             Spacer(Modifier.weight(1f))
             Surface(onClick = onNew, color = Panel, shape = RoundedCornerShape(14.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), modifier = Modifier.size(43.dp)) {
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), modifier = Modifier.size(44.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Add, "Новый чат", tint = Orange, modifier = Modifier.size(21.dp))
                 }
@@ -536,7 +532,7 @@ private fun ChatScreen(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(17.dp),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 22.dp)
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 34.dp)
                 ) {
                     itemsIndexed(messages) { index, msg ->
                         if (!msg.user && msg.text.startsWith("Не удалось получить ответ:")) {
@@ -568,17 +564,24 @@ private fun ChatScreen(
                                         Modifier.widthIn(max = 300.dp).padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        (msg.imagePaths.ifEmpty { msg.imagePath?.let { listOf(it) }.orEmpty() }).forEach { path ->
-                                            val imageBitmap = remember(path) {
-                                                try { BitmapFactory.decodeFile(path)?.asImageBitmap() } catch (_: Exception) { null }
+                                        val photoPaths = msg.imagePaths.ifEmpty { msg.imagePath?.let { listOf(it) }.orEmpty() }
+                                        when (photoPaths.size) {
+                                            1 -> MessagePhotoTile(photoPaths[0], Modifier.fillMaxWidth().heightIn(max = 260.dp))
+                                            2 -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                photoPaths.forEach { path ->
+                                                    MessagePhotoTile(path, Modifier.weight(1f).aspectRatio(1f))
+                                                }
                                             }
-                                            if (imageBitmap != null) {
-                                                Image(
-                                                    bitmap = imageBitmap,
-                                                    contentDescription = "Прикреплённое фото",
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(13.dp))
-                                                )
+                                            else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    photoPaths.take(2).forEach { path -> MessagePhotoTile(path, Modifier.weight(1f).aspectRatio(1.05f)) }
+                                                }
+                                                if (photoPaths.size >= 3) Box(Modifier.fillMaxWidth().aspectRatio(2.15f)) {
+                                                    MessagePhotoTile(photoPaths[2], Modifier.fillMaxSize())
+                                                    if (photoPaths.size > 3) Surface(color = Color.Black.copy(alpha = 0.68f), shape = RoundedCornerShape(12.dp), modifier = Modifier.align(Alignment.Center)) {
+                                                        Text("+${photoPaths.size - 3}", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                                                    }
+                                                }
                                             }
                                         }
                                         if (msg.text.isNotBlank()) {
@@ -617,6 +620,13 @@ private fun ChatScreen(
                                             }
                                         }
                                     }
+                                    Text(
+                                        "ИИ может ошибаться. Проверяй важную информацию.",
+                                        color = Muted.copy(alpha = 0.78f),
+                                        fontSize = 9.sp,
+                                        lineHeight = 13.sp,
+                                        modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                                    )
                                 }
                             }
                         }
@@ -759,13 +769,29 @@ private fun ChatScreen(
                 }
             }
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            var modelMenuOpen by remember { mutableStateOf(false) }
+            Surface(onClick = { modelMenuOpen = true }, color = AccentSoft, shape = RoundedCornerShape(50.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Orange.copy(alpha = 0.20f)), modifier = Modifier.heightIn(min = 44.dp)) {
+                Row(Modifier.padding(horizontal = 13.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(Online))
+                    Text("Модель · FLAMER AI", color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Default.KeyboardArrowDown, null, tint = Orange, modifier = Modifier.size(16.dp))
+                }
+            }
+            DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }, modifier = Modifier.background(Panel)) {
+                DropdownMenuItem(text = { Text("FLAMER AI · авто", color = White) }, onClick = { modelMenuOpen = false })
+            }
+            Spacer(Modifier.weight(1f))
+            Text(when (reasoningEffort) { "low" -> "Быстрый режим"; "medium" -> "Баланс"; else -> "Глубокий режим" }, color = Muted, fontSize = 10.sp)
+        }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(22.dp)).background(Color(0xFF1B1F25))
-                .padding(start = 9.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(18.dp)).background(Raised)
+                .padding(start = 5.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onPickImage, enabled = !sending && imageUris.size < 3, modifier = Modifier.size(39.dp)) {
+            IconButton(onClick = onPickImage, enabled = !sending && imageUris.size < 3, modifier = Modifier.size(44.dp)) {
                 Icon(Icons.Default.AddPhotoAlternate, "Прикрепить до 3 фото", tint = if (sending || imageUris.size >= 3) Muted else SoftText, modifier = Modifier.size(20.dp))
             }
             BasicTextField(
@@ -779,8 +805,32 @@ private fun ChatScreen(
                 }
             )
             Box {
-                IconButton(onClick = { reasoningMenuOpen = true }, enabled = !sending, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.KeyboardArrowDown, "Выбрать мышление", tint = Orange, modifier = Modifier.size(25.dp))
+                val arrowRotation by animateFloatAsState(
+                    targetValue = if (reasoningMenuOpen) 180f else 0f,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    label = "reasoning_arrow_rotation"
+                )
+                val arrowPulse = rememberInfiniteTransition(label = "reasoning_arrow_pulse")
+                val arrowScale by arrowPulse.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 1.12f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(850, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "reasoning_arrow_scale"
+                )
+                IconButton(onClick = { reasoningMenuOpen = true }, enabled = !sending, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        "Выбрать мышление",
+                        tint = Orange,
+                        modifier = Modifier.size(25.dp).graphicsLayer {
+                            rotationZ = arrowRotation
+                            scaleX = if (reasoningMenuOpen) 1f else arrowScale
+                            scaleY = if (reasoningMenuOpen) 1f else arrowScale
+                        }
+                    )
                 }
                 DropdownMenu(
                     expanded = reasoningMenuOpen,
@@ -807,16 +857,9 @@ private fun ChatScreen(
             }
             IconButton(
                 onClick = onSend, enabled = (draft.isNotBlank() || imageAttached) && !sending,
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF353A42))
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF353A42))
             ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White, modifier = Modifier.size(19.dp)) }
         }
-        Text(
-            "ИИ может ошибаться. Проверяй важную информацию.",
-            color = Muted.copy(alpha = 0.78f),
-            fontSize = 9.sp,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-        )
     }
 }
 
@@ -1330,7 +1373,7 @@ private fun HistoryScreen(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("История", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text("ТВОИ ПРЕДЫДУЩИЕ ДИАЛОГИ", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.Medium)
-                Text("${chats.size} диалогов · $totalMessages сообщений", color = SoftText, fontSize = 11.sp)
+                Text("${russianDialogCount(chats.size)} · ${russianMessageCount(totalMessages)}", color = SoftText, fontSize = 11.sp)
             }
             Spacer(Modifier.weight(1f))
             Surface(onClick = onNew, color = Panel, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border), modifier = Modifier.size(43.dp)) {
@@ -1349,6 +1392,7 @@ private fun HistoryScreen(
         ) {
             listOf("Все", "Сегодня", "Вчера", "Ранее").forEach { period ->
                 FilterChip(
+                    modifier = Modifier.heightIn(min = 44.dp),
                     selected = selectedPeriod == period,
                     onClick = { selectedPeriod = period },
                     label = { Text(period) },
@@ -1361,7 +1405,7 @@ private fun HistoryScreen(
                 )
             }
         }
-        Text("Найдено: ${filtered.size} диалогов", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(bottom = 2.dp))
+        Text("Найдено: ${russianDialogCount(filtered.size)}", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(bottom = 2.dp))
         if (filtered.isEmpty() && query.isBlank() && selectedPeriod == "Все") {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1388,6 +1432,7 @@ private fun HistoryScreen(
                             Text(group.uppercase(), color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
                         }
                         items(groupChats, key = { it.id }) { chat ->
+                            var chatMenuOpen by remember(chat.id) { mutableStateOf(false) }
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel)
                                     .clickable { onOpen(chat.id) }
@@ -1401,10 +1446,24 @@ private fun HistoryScreen(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(chat.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(russianMessageCount(chat.messages.size), color = Muted, fontSize = 11.sp)
-                                    Text(chat.messages.lastOrNull()?.text.orEmpty().take(78).ifBlank { "Пустой диалог" }, color = SoftText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(historyDate(chat.updated), color = Muted, fontSize = 10.sp)
+                                    Text(chat.messages.lastOrNull()?.text.orEmpty().take(140).ifBlank { "Пустой диалог" }, color = SoftText, fontSize = 11.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Surface(color = AccentSoft, shape = RoundedCornerShape(50.dp)) { Text("FLAMER AI", color = Orange, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
+                                        Text(historyDate(chat.updated), color = Muted, fontSize = 10.sp)
+                                    }
                                 }
-                                IconButton(onClick = { onDelete(chat.id) }) { Icon(Icons.Default.DeleteOutline, "Удалить", tint = Muted) }
+                                Box {
+                                    IconButton(onClick = { chatMenuOpen = true }, modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Default.MoreVert, "Действия с диалогом", tint = Muted)
+                                    }
+                                    DropdownMenu(expanded = chatMenuOpen, onDismissRequest = { chatMenuOpen = false }, modifier = Modifier.background(Panel)) {
+                                        DropdownMenuItem(
+                                            text = { Text("Удалить диалог", color = Color(0xFFFF8B78)) },
+                                            leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = Color(0xFFFF8B78)) },
+                                            onClick = { chatMenuOpen = false; onDelete(chat.id) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1441,7 +1500,7 @@ private fun SettingsScreen(
     val storageChars = chats.sumOf { chat -> chat.title.length + chat.messages.sumOf { it.text.length } }
     val storageKb = (storageChars * 2L / 1024L).coerceAtLeast(1L)
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 22.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 28.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Настройки", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Text("УПРАВЛЕНИЕ ПРИЛОЖЕНИЕМ", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.Medium)
@@ -1456,7 +1515,12 @@ private fun SettingsScreen(
                         Text(when { loading -> "Проверка AI Core"; error != null -> "Ошибка соединения"; limits != null -> "AI Core отвечает"; else -> "Не проверено" }, color = SoftText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                 }
-                Text("Сервер Flamer AI Core · адрес скрыт", color = Muted, fontSize = 11.sp)
+                Surface(color = Color(0x1F4CC38A), shape = RoundedCornerShape(50.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x334CC38A))) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Icon(Icons.Default.Lock, null, tint = Online, modifier = Modifier.size(14.dp))
+                        Text("Защищённое соединение", color = Online, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
                 TextButton(onClick = onRefresh, contentPadding = PaddingValues(0.dp), enabled = !loading) { Text(if (loading) "Проверяем…" else "Проверить соединение", color = Orange) }
             }
         }
@@ -1472,7 +1536,10 @@ private fun SettingsScreen(
                 if (error != null) {
                     Text("Не удалось загрузить: $error", color = Color(0xFFFFB18F), fontSize = 12.sp)
                 } else if (limits == null) {
-                    Text("Получаем статистику AI Core…", color = Muted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LimitSkeleton(Modifier.weight(1f))
+                        LimitSkeleton(Modifier.weight(1f))
+                    }
                 } else {
                     val requestRemaining = provider?.optString("requests_remaining").orEmpty()
                     val requestLimit = provider?.optString("requests_limit").orEmpty()
@@ -1480,47 +1547,18 @@ private fun SettingsScreen(
                     val tokenLimit = provider?.optString("tokens_limit").orEmpty()
                     val requestFraction = quotaRemainingFraction(requestRemaining, requestLimit)
                     val tokenFraction = quotaRemainingFraction(tokenRemaining, tokenLimit)
-
-                    Text("ЗАПРОСЫ В ДЕНЬ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (requestRemaining.isNotBlank() && requestLimit.isNotBlank()) "$requestRemaining из $requestLimit осталось" else "Ждём первый ответ Groq", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    requestFraction?.let { fraction ->
-                        LinearProgressIndicator(
-                            progress = fraction,
-                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                            color = Orange,
-                            trackColor = Border
-                        )
-                        Text("${(fraction * 100).roundToInt()}% лимита запросов осталось", color = Muted, fontSize = 10.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LimitMetricCard(Modifier.weight(1f), "ЗАПРОСЫ / ДЕНЬ", if (requestRemaining.isNotBlank()) requestRemaining else "—",
+                            if (requestLimit.isNotBlank()) "из $requestLimit осталось" else "ожидаем данные", requestFraction)
+                        LimitMetricCard(Modifier.weight(1f), "ТОКЕНЫ / МИН", if (tokenRemaining.isNotBlank()) tokenRemaining else "—",
+                            if (tokenLimit.isNotBlank()) "из $tokenLimit осталось" else "ожидаем данные", tokenFraction)
                     }
-                    if (requestReset.isNotBlank()) {
-                        Text("Окно запросов обновится: ${formatGroqResetCountdown(requestReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 11.sp)
-                    }
+                    if (requestReset.isNotBlank()) Text("Запросы обновятся через ${formatGroqResetCountdown(requestReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 10.sp)
+                    if (tokenReset.isNotBlank()) Text("Токены обновятся через ${formatGroqResetCountdown(tokenReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 10.sp)
                     Divider(color = Border)
-                    Text("ТОКЕНЫ В МИНУТУ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (tokenRemaining.isNotBlank() && tokenLimit.isNotBlank()) "$tokenRemaining из $tokenLimit осталось" else "Ждём первый ответ Groq", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    tokenFraction?.let { fraction ->
-                        LinearProgressIndicator(
-                            progress = fraction,
-                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                            color = Orange,
-                            trackColor = Border
-                        )
-                        Text("${(fraction * 100).roundToInt()}% лимита токенов осталось", color = Muted, fontSize = 10.sp)
-                    }
-                    if (tokenReset.isNotBlank()) {
-                        Text("Окно токенов обновится: ${formatGroqResetCountdown(tokenReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 11.sp)
-                    }
-                    if (providerSampleAt > 0L) {
-                        Text("Последние заголовки Groq: ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(providerSampleAt))}", color = SoftText, fontSize = 10.sp)
-                    } else {
-                        Text("Точные таймеры появятся после первого ответа модели.", color = SoftText, fontSize = 10.sp)
-                    }
-                    Divider(color = Border)
-                    Text("ИСПОЛЬЗОВАНИЕ FLAMER СЕГОДНЯ (UTC)", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Запросы: ${limits.optInt("requests_used_by_flamer_today")}", color = White, fontSize = 13.sp)
-                    Text("Токены: ${limits.optInt("total_tokens_used_by_flamer_today")}  ·  вход: ${limits.optInt("input_tokens_used_by_flamer_today")}  ·  ответ: ${limits.optInt("output_tokens_used_by_flamer_today")}", color = White, fontSize = 13.sp)
-                    Text("Счётчик учитывает запросы через FLAMER. Запросы других приложений с тем же Groq-ключом сюда не входят. На бесплатном Render счётчик может сброситься при перезапуске сервера.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
-                    Text("Groq показывает лимит запросов в сутки и лимит токенов в минуту. Дневной остаток токенов через эти заголовки не получить.", color = SoftText, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text("ИСПОЛЬЗОВАНИЕ FLAMER СЕГОДНЯ · UTC", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${limits.optInt("requests_used_by_flamer_today")} запросов · ${limits.optInt("total_tokens_used_by_flamer_today")} токенов", color = White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Учитываются только запросы через FLAMER. Дневной остаток токенов Groq не предоставляет.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
                 }
             }
         }
@@ -1538,7 +1576,7 @@ private fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("FLAMER  /  VERSION 0.9.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
+        Text("FLAMER  /  UI PREVIEW 0.9.2", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
         Text(
             "FLAMER — ИИ-помощник. Ответы могут быть неточными, неполными или устаревшими. Проверяйте важные факты, медицинские, юридические и финансовые решения по надёжным источникам. Не отправляйте пароли, коды доступа и конфиденциальные данные.",
             color = Muted, fontSize = 11.sp, lineHeight = 16.sp
