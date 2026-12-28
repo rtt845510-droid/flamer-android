@@ -456,16 +456,18 @@ private fun ChatScreen(
                                 }
                                 Spacer(Modifier.height(7.dp))
                                 SelectionContainer { MarkdownAssistantText(msg.text) }
-                                if (index == messages.lastIndex && !sending && !msg.text.startsWith("Не удалось получить ответ:")) {
+                                if (!msg.text.startsWith("Не удалось получить ответ:")) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                                         TextButton(onClick = { clipboard.setText(AnnotatedString(msg.text)) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                                            Text("Копировать", color = Muted, fontSize = 11.sp)
+                                            Text("Копировать ответ", color = Muted, fontSize = 11.sp)
                                         }
-                                        TextButton(onClick = {
-                                            val retry = messages.take(index).lastOrNull { it.user }?.text.orEmpty()
-                                            if (retry.isNotBlank()) onRetry(retry)
-                                        }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                                            Text("Перегенерировать", color = Orange, fontSize = 11.sp)
+                                        if (index == messages.lastIndex && !sending) {
+                                            TextButton(onClick = {
+                                                val retry = messages.take(index).lastOrNull { it.user }?.text.orEmpty()
+                                                if (retry.isNotBlank()) onRetry(retry)
+                                            }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                                                Text("Перегенерировать", color = Orange, fontSize = 11.sp)
+                                            }
                                         }
                                     }
                                 }
@@ -1268,7 +1270,7 @@ private fun SettingsScreen(
                     Text("ИСПОЛЬЗОВАНИЕ FLAMER СЕГОДНЯ (UTC)", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Text("Запросы: ${limits.optInt("requests_used_by_flamer_today")}", color = White, fontSize = 13.sp)
                     Text("Токены: ${limits.optInt("total_tokens_used_by_flamer_today")}  ·  вход: ${limits.optInt("input_tokens_used_by_flamer_today")}  ·  ответ: ${limits.optInt("output_tokens_used_by_flamer_today")}", color = White, fontSize = 13.sp)
-                    Text("Счётчик учитывает запросы через FLAMER. Если этот Groq-ключ используется ещё где-то, внешние запросы не входят в счётчик.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text("Счётчик учитывает запросы через FLAMER. Запросы других приложений с тем же Groq-ключом сюда не входят. На бесплатном Render счётчик может сброситься при перезапуске сервера.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
                     Text("Groq показывает лимит запросов в сутки и лимит токенов в минуту. Дневной остаток токенов через эти заголовки не получить.", color = SoftText, fontSize = 11.sp, lineHeight = 16.sp)
                 }
             }
