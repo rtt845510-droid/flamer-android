@@ -133,6 +133,47 @@ private fun writeChats(context: Context, chats: List<Session>) {
 }
 
 @Composable
+private fun FlamerSplashScreen() {
+    val transition = rememberInfiniteTransition(label = "flamer_splash")
+    val pulse by transition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "splash_pulse"
+    )
+    val glow by transition.animateFloat(
+        initialValue = 0.12f,
+        targetValue = 0.42f,
+        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        label = "splash_glow"
+    )
+    Column(
+        Modifier.fillMaxSize().background(Bg).padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Canvas(Modifier.size(176.dp)) {
+            drawCircle(Orange.copy(alpha = glow), radius = size.minDimension * 0.43f * pulse)
+            drawCircle(Orange.copy(alpha = 0.16f), radius = size.minDimension * 0.31f)
+            drawCircle(Color(0xFFFFB27F), radius = size.minDimension * 0.20f * pulse)
+            drawCircle(Color(0xFF171A1F), radius = size.minDimension * 0.13f)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("FLAMER", color = White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 5.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("ТВОЙ AI-КОМПАНЬОН", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(36.dp))
+        LinearProgressIndicator(
+            modifier = Modifier.width(92.dp).height(3.dp).clip(CircleShape),
+            color = Orange,
+            trackColor = Border
+        )
+        Spacer(Modifier.height(24.dp))
+        Text("by FLAMER TEAM", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+    }
+}
+
+@Composable
 private fun FlamerApp(context: Context) {
     val chats = remember { mutableStateListOf<Session>().apply { addAll(readChats(context)) } }
     var activeId by remember { mutableStateOf(chats.firstOrNull()?.id ?: "") }
@@ -364,6 +405,7 @@ private fun ChatScreen(
     val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var expandedTerm by remember { mutableStateOf(false) }
+    var reasoningMenuOpen by remember { mutableStateOf(false) }
     var buddyX by remember { mutableFloatStateOf(-1f) }
     var buddyY by remember { mutableFloatStateOf(-1f) }
     var buddyMood by remember { mutableStateOf("idle") }
@@ -483,16 +525,8 @@ private fun ChatScreen(
                             lineHeight = 24.sp,
                             fontWeight = FontWeight.Normal
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text("Быстрый старт", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            AssistChip(onClick = { onDraft("Помоги придумать 10 необычных идей для проекта.") }, label = { Text("Идеи") }, colors = AssistChipDefaults.assistChipColors(containerColor = Raised, labelColor = SoftText))
-                            AssistChip(onClick = { onDraft("Составь пошаговый план для моей задачи.") }, label = { Text("План") }, colors = AssistChipDefaults.assistChipColors(containerColor = Raised, labelColor = SoftText))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            AssistChip(onClick = { onDraft("Объясни мне сложную тему простыми словами и на примере.") }, label = { Text("Объяснить") }, colors = AssistChipDefaults.assistChipColors(containerColor = Raised, labelColor = SoftText))
-                            AssistChip(onClick = { onDraft("Разбери мою идею: плюсы, минусы и риски.") }, label = { Text("Проверить идею") }, colors = AssistChipDefaults.assistChipColors(containerColor = Raised, labelColor = SoftText))
-                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("Задай вопрос или прикрепи изображение.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                     }
                 }
             } else {
@@ -532,7 +566,7 @@ private fun ChatScreen(
                                         Modifier.widthIn(max = 300.dp).padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        msg.imagePath?.let { path ->
+                                        (msg.imagePaths.ifEmpty { msg.imagePath?.let { listOf(it) }.orEmpty() }).forEach { path ->
                                             val imageBitmap = remember(path) {
                                                 try { BitmapFactory.decodeFile(path)?.asImageBitmap() } catch (_: Exception) { null }
                                             }
@@ -702,49 +736,26 @@ private fun ChatScreen(
             }
         }
 
-        if (imageUri != null) {
-            val previewBitmap = remember(imageUri) {
-                try { context.contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (_: Exception) { null }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = Panel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
-                    Row(Modifier.padding(7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (previewBitmap != null) Image(previewBitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
-                        else Icon(Icons.Default.AddPhotoAlternate, null, tint = Orange, modifier = Modifier.size(28.dp))
-                        Text("Фото прикреплено", color = SoftText, fontSize = 12.sp)
-                        TextButton(onClick = onClearImage) { Text("Убрать", color = Orange) }
+        if (imageUris.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                imageUris.forEach { uri ->
+                    val previewBitmap = remember(uri) {
+                        try { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (_: Exception) { null }
+                    }
+                    Box {
+                        if (previewBitmap != null) Image(previewBitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)))
+                        else Surface(color = Panel, shape = RoundedCornerShape(10.dp)) { Icon(Icons.Default.AddPhotoAlternate, null, tint = Orange, modifier = Modifier.size(58.dp).padding(14.dp)) }
                     }
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Фото: ${imageUris.size}/3", color = SoftText, fontSize = 11.sp)
+                    TextButton(onClick = onClearImage, contentPadding = PaddingValues(0.dp)) { Text("Убрать все", color = Orange, fontSize = 11.sp) }
+                }
             }
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            Text("МЫШЛЕНИЕ", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-            listOf("low" to "Быстро", "medium" to "Баланс", "high" to "Глубоко").forEach { (value, label) ->
-                FilterChip(
-                    selected = reasoningEffort == value,
-                    onClick = { onReasoningEffort(value) },
-                    label = { Text(label, fontSize = 11.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF3A2A22),
-                        selectedLabelColor = Color(0xFFFFC5A8),
-                        containerColor = Panel,
-                        labelColor = Muted
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = reasoningEffort == value,
-                        borderColor = Border,
-                        selectedBorderColor = Orange.copy(alpha = 0.55f)
-                    )
-                )
-            }
-        }
-        if (reasoningEffort == "high") {
-            Text("Глубокое мышление использует больше токенов и может отвечать дольше.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 20.dp))
         }
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)
@@ -752,8 +763,8 @@ private fun ChatScreen(
                 .padding(start = 9.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onPickImage, enabled = !sending, modifier = Modifier.size(39.dp)) {
-                Icon(Icons.Default.AddPhotoAlternate, "Прикрепить фото", tint = if (sending) Muted else SoftText, modifier = Modifier.size(20.dp))
+            IconButton(onClick = onPickImage, enabled = !sending && imageUris.size < 3, modifier = Modifier.size(39.dp)) {
+                Icon(Icons.Default.AddPhotoAlternate, "Прикрепить до 3 фото", tint = if (sending || imageUris.size >= 3) Muted else SoftText, modifier = Modifier.size(20.dp))
             }
             BasicTextField(
                 value = draft, onValueChange = onDraft,
@@ -765,11 +776,45 @@ private fun ChatScreen(
                     Box { if (draft.isEmpty()) Text("Сообщение для FLAMER", color = Muted, fontSize = 15.sp); inner() }
                 }
             )
+            Box {
+                IconButton(onClick = { reasoningMenuOpen = true }, enabled = !sending, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Default.KeyboardArrowDown, "Выбрать мышление", tint = Orange, modifier = Modifier.size(25.dp))
+                }
+                DropdownMenu(
+                    expanded = reasoningMenuOpen,
+                    onDismissRequest = { reasoningMenuOpen = false },
+                    modifier = Modifier.background(Panel)
+                ) {
+                    listOf("low" to "Быстро", "medium" to "Баланс", "high" to "Глубоко").forEach { (value, label) ->
+                        DropdownMenuItem(
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(label, color = if (reasoningEffort == value) Orange else White, fontSize = 13.sp)
+                                    Text(when (value) {
+                                        "low" -> "Быстрый ответ"
+                                        "medium" -> "Обычный баланс"
+                                        else -> "Больше времени и reasoning-токенов"
+                                    }, color = Muted, fontSize = 10.sp)
+                                }
+                            },
+                            onClick = { onReasoningEffort(value); reasoningMenuOpen = false },
+                            trailingIcon = { if (reasoningEffort == value) Text("✓", color = Orange) }
+                        )
+                    }
+                }
+            }
             IconButton(
                 onClick = onSend, enabled = (draft.isNotBlank() || imageAttached) && !sending,
                 modifier = Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF353A42))
             ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White, modifier = Modifier.size(19.dp)) }
         }
+        Text(
+            "ИИ может ошибаться. Проверяй важную информацию.",
+            color = Muted.copy(alpha = 0.78f),
+            fontSize = 9.sp,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
     }
 }
 
@@ -1491,7 +1536,12 @@ private fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("FLAMER  /  VERSION 0.8.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
+        Text("FLAMER  /  VERSION 0.9.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
+        Text(
+            "FLAMER — ИИ-помощник. Ответы могут быть неточными, неполными или устаревшими. Проверяйте важные факты, медицинские, юридические и финансовые решения по надёжным источникам. Не отправляйте пароли, коды доступа и конфиденциальные данные.",
+            color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+        )
+        Text("by FLAMER TEAM", color = Orange, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
