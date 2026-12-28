@@ -142,7 +142,7 @@ private fun FlamerSplashScreen() {
     val mascotScale = remember { Animatable(0.82f) }
 
     LaunchedEffect(Unit) {
-        mascotRise.animateTo(0f, animationSpec = tween(720, easing = FastOutCubicEasing))
+        mascotRise.animateTo(0f, animationSpec = tween(720, easing = FastOutSlowInEasing))
         mascotScale.animateTo(1f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 190f))
         kotlinx.coroutines.delay(360L)
         groupShift.animateTo(0f, animationSpec = tween(620, easing = FastOutSlowInEasing))
@@ -1147,17 +1147,13 @@ private fun FlameBuddy(
                 drawCircle(shellEdge, w * 0.031f, hand)
                 drawCircle(jointOrange, w * 0.013f, hand)
                 val fingerLength = w * 0.060f
-                val fingerStroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = w * 0.023f,
-                    cap = StrokeCap.Round
-                )
                 val direction = if (side < 0f) -1f else 1f
                 val upper = androidx.compose.ui.geometry.Offset(hand.x + direction * fingerLength * 0.68f, hand.y - fingerLength * 0.72f)
                 val lower = androidx.compose.ui.geometry.Offset(hand.x + direction * fingerLength * 0.68f, hand.y + fingerLength * 0.72f)
                 drawLine(shellEdge, hand, upper, strokeWidth = w * 0.032f, cap = StrokeCap.Round)
                 drawLine(shellEdge, hand, lower, strokeWidth = w * 0.032f, cap = StrokeCap.Round)
-                drawLine(jointOrange, upper, androidx.compose.ui.geometry.Offset(upper.x + direction * fingerLength * 0.34f, upper.y - fingerLength * 0.12f), style = fingerStroke)
-                drawLine(jointOrange, lower, androidx.compose.ui.geometry.Offset(lower.x + direction * fingerLength * 0.34f, lower.y + fingerLength * 0.12f), style = fingerStroke)
+                drawLine(jointOrange, upper, androidx.compose.ui.geometry.Offset(upper.x + direction * fingerLength * 0.34f, upper.y - fingerLength * 0.12f), strokeWidth = w * 0.023f, cap = StrokeCap.Round)
+                drawLine(jointOrange, lower, androidx.compose.ui.geometry.Offset(lower.x + direction * fingerLength * 0.34f, lower.y + fingerLength * 0.12f), strokeWidth = w * 0.023f, cap = StrokeCap.Round)
                 drawCircle(innerMetal.copy(alpha = 0.75f), w * 0.006f, androidx.compose.ui.geometry.Offset(hand.x - w * 0.006f, hand.y - w * 0.006f))
             }
             drawRobotArm(leftShoulder, leftHand, -1f)
