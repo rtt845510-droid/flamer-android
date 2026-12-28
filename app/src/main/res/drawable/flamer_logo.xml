@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <!-- Main silhouette: a restrained flame-shaped companion hood -->
+    <path
+        android:fillColor="#F4772E"
+        android:pathData="M254,48
+            C278,67 310,91 325,130
+            C341,171 329,205 316,235
+            C306,259 320,281 345,300
+            C378,325 402,347 395,382
+            C388,419 350,443 306,451
+            C262,460 214,446 178,421
+            C136,392 111,361 112,322
+            C113,277 148,244 194,216
+            C237,190 276,165 280,125
+            C283,97 269,69 254,48 Z" />
+
+    <!-- Inner fold gives the silhouette a distinctive, controlled contour -->
+    <path
+        android:fillColor="#E94B25"
+        android:pathData="M278,176
+            C255,204 219,222 184,243
+            C148,264 126,291 128,324
+            C130,357 155,385 189,403
+            C161,371 157,339 171,309
+            C186,278 223,257 253,238
+            C273,225 289,206 278,176 Z" />
+
+    <!-- Face visor -->
+    <path
+        android:fillColor="#0B0D10"
+        android:pathData="M139,306
+            C169,270 220,255 270,267
+            C318,279 359,309 367,340
+            C375,372 344,399 293,412
+            C241,426 185,410 151,382
+            C126,362 122,329 139,306 Z" />
+
+    <!-- Eyes -->
+    <path
+        android:fillColor="#FFB347"
+        android:pathData="M205,318
+            C218,318 224,330 224,350
+            C224,370 218,382 205,382
+            C192,382 186,370 186,350
+            C186,330 192,318 205,318 Z" />
+    <path
+        android:fillColor="#FFB347"
+        android:pathData="M292,318
+            C305,318 311,330 311,350
+            C311,370 305,382 292,382
+            C279,382 273,370 273,350
+            C273,330 279,318 292,318 Z" />
+
+    <!-- Flowing lower edge, integrated into the mascot rather than a separate flame -->
+    <path
+        android:fillColor="#F4772E"
+        android:pathData="M180,414
+            C224,439 275,441 320,424
+            C351,412 375,395 391,375
+            C385,412 357,443 315,461
+            C263,483 199,469 151,434
+            C132,420 119,402 111,383
+            C132,399 153,409 180,414 Z" />
+    <path
+        android:fillColor="#E94B25"
+        android:pathData="M218,444
+            C278,453 342,425 391,375
+            C379,414 347,446 305,462
+            C270,475 229,469 195,454
+            C205,452 212,448 218,444 Z" />
+</vector>
