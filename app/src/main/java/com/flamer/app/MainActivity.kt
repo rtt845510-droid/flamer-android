@@ -1,31 +1,17 @@
 package com.flamer.app
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.media.MediaPlayer
-import android.media.AudioAttributes
 import android.util.Base64
-import java.io.File
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.RecognitionListener
-import android.speech.tts.TextToSpeech
-import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import java.util.Locale
 import android.os.Bundle
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.*
@@ -56,8 +42,6 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -125,13 +109,6 @@ private fun FlamerApp(context: Context) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
-    var voiceDraft by remember { mutableStateOf("") }
-    var voiceReply by remember { mutableStateOf("") }
-    var voiceSending by remember { mutableStateOf(false) }
-    var voiceListening by remember { mutableStateOf(false) }
-    var voiceError by remember { mutableStateOf("") }
-    val voicePrefs = remember { context.getSharedPreferences("flamer_voice_settings", Context.MODE_PRIVATE) }
-    var voiceGender by remember { mutableStateOf(voicePrefs.getString("voice_gender", "female") ?: "female") }
     var attachedImage by remember { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachedImage = it }
     var deleting by remember { mutableStateOf<String?>(null) }
@@ -162,7 +139,6 @@ private fun FlamerApp(context: Context) {
             NavigationBar(containerColor = Color(0xFF15171B)) {
                 NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Default.ChatBubbleOutline, null) }, label = { Text("Чат") })
                 NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Default.History, null) }, label = { Text("История") })
-                NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Default.Mic, null) }, label = { Text("Голос") })
                 NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
             }
         }
@@ -199,26 +175,7 @@ private fun FlamerApp(context: Context) {
                 }
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
-            2 -> VoiceScreen(
-                Modifier.padding(padding), voiceDraft, voiceReply, voiceSending, voiceListening, voiceError, voiceGender,
-                onRecognized = { voiceDraft = it; voiceError = "" },
-                onListeningChanged = { voiceListening = it },
-                onListenError = { voiceError = it; voiceListening = false },
-                onSend = { question ->
-                    if (question.isNotBlank() && !voiceSending) {
-                        voiceSending = true; voiceReply = ""; voiceError = ""
-                        scope.launch {
-                            try { voiceReply = sendToFlamerCore(question, context, voiceMode = true) }
-                            catch (e: Exception) { voiceError = e.message ?: "Не удалось получить ответ" }
-                            finally { voiceSending = false }
-                        }
-                    }
-                }
-            )
-            else -> SettingsScreen(Modifier.padding(padding), voiceGender) { selected ->
-                voiceGender = selected
-                voicePrefs.edit().putString("voice_gender", selected).apply()
-            }
+            else -> SettingsScreen(Modifier.padding(padding))
         }
     }
 
@@ -999,357 +956,6 @@ private fun FlameBuddy(
     }
 }
 
-@Composable
-private fun VoiceScreen(
-    modifier: Modifier,
-    draft: String,
-    reply: String,
-    sending: Boolean,
-    listening: Boolean,
-    error: String,
-    voiceGender: String,
-    onRecognized: (String) -> Unit,
-    onListeningChanged: (Boolean) -> Unit,
-    onListenError: (String) -> Unit,
-    onSend: (String) -> Unit
-) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val latestSend by rememberUpdatedState(onSend)
-    val latestRecognized by rememberUpdatedState(onRecognized)
-    val latestListening by rememberUpdatedState(onListeningChanged)
-    val latestError by rememberUpdatedState(onListenError)
-    var active by remember { mutableStateOf(false) }
-    var speaking by remember { mutableStateOf(false) }
-    var lastSpokenReply by remember { mutableStateOf("") }
-    var playbackGeneration by remember { mutableIntStateOf(0) }
-    var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-    var ttsReady by remember { mutableStateOf(false) }
-    val latestActive by rememberUpdatedState(active)
-    val latestSending by rememberUpdatedState(sending)
-    val recognizer = remember(context) {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
-    }
-    val tts = remember(context) {
-        TextToSpeech(context) { status -> ttsReady = status == TextToSpeech.SUCCESS }
-    }
-    val startListening = remember(recognizer) {
-        {
-            if (latestActive && !latestSending && recognizer != null) {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 500L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 250L)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                }
-                try {
-                    recognizer.cancel()
-                    recognizer.startListening(intent)
-                    latestListening(true)
-                } catch (_: Exception) {
-                    latestError("Не удалось включить микрофон. Коснись Огонька ещё раз.")
-                }
-            } else if (recognizer == null) {
-                latestError("На устройстве недоступно распознавание речи.")
-            }
-        }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            active = true
-            lastSpokenReply = reply
-            latestError("")
-        } else {
-            latestError("Нужно разрешение на микрофон для голосового режима.")
-        }
-    }
-
-    fun beginConversation() {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            active = true
-            lastSpokenReply = reply
-            latestError("")
-        } else {
-            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    DisposableEffect(recognizer) {
-        recognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: android.os.Bundle?) { latestListening(true) }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { latestListening(false) }
-            override fun onError(errorCode: Int) {
-                latestListening(false)
-                if (latestActive && !latestSending && errorCode != SpeechRecognizer.ERROR_CLIENT) {
-                    if (errorCode != SpeechRecognizer.ERROR_NO_MATCH && errorCode != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        latestError("Микрофон прервал запись. Перезапускаю прослушивание…")
-                    }
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                        if (latestActive && !latestSending) startListening()
-                    }, 650)
-                }
-            }
-            override fun onResults(results: android.os.Bundle?) {
-                latestListening(false)
-                val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                if (phrase.isNotBlank()) {
-                    latestRecognized(phrase)
-                    latestError("")
-                    latestSend(phrase)
-                } else if (latestActive) {
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ startListening() }, 350)
-                }
-            }
-            override fun onPartialResults(partialResults: android.os.Bundle?) {
-                val interim = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                    .orEmpty()
-                if (interim.isNotBlank()) latestRecognized(interim)
-            }
-            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
-        })
-        onDispose {
-            recognizer?.cancel()
-            recognizer?.destroy()
-        }
-    }
-
-    LaunchedEffect(active, sending, reply, playbackGeneration) {
-        val thisPlayback = playbackGeneration
-
-        if (!active) {
-            recognizer?.cancel()
-            try { activePlayer?.stop() } catch (_: Exception) {}
-            tts.stop()
-            latestListening(false)
-            speaking = false
-            return@LaunchedEffect
-        }
-
-        if (sending) {
-            lastSpokenReply = ""
-            recognizer?.cancel()
-            try { activePlayer?.stop() } catch (_: Exception) {}
-            tts.stop()
-            latestListening(false)
-            return@LaunchedEffect
-        }
-
-        if (reply.isBlank()) {
-            lastSpokenReply = ""
-            kotlinx.coroutines.delay(250)
-            if (latestActive && playbackGeneration == thisPlayback) startListening()
-            return@LaunchedEffect
-        }
-
-        if (reply == lastSpokenReply) {
-            kotlinx.coroutines.delay(180)
-            if (latestActive && playbackGeneration == thisPlayback) startListening()
-            return@LaunchedEffect
-        }
-
-        lastSpokenReply = reply
-        recognizer?.cancel()
-        latestListening(false)
-        speaking = true
-        latestError("")
-
-        try {
-            var audioFile: File? = null
-            try {
-                for (speechChunk in splitSpeechText(reply, 4500)) {
-                    if (playbackGeneration != thisPlayback) throw CancellationException("Playback interrupted")
-                    audioFile = withContext(Dispatchers.IO) { requestNeuralVoice(context, speechChunk, voiceGender) }
-                    try {
-                        val player = MediaPlayer.create(context, android.net.Uri.fromFile(audioFile))
-                            ?: throw IllegalStateException("Не удалось открыть WAV-аудио Piper.")
-                        activePlayer = player
-                        try {
-                            kotlinx.coroutines.withTimeout(90000L) {
-                                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
-                                    player.setOnCompletionListener {
-                                        if (continuation.isActive) continuation.resume(Unit)
-                                    }
-                                    player.setOnErrorListener { _, what, extra ->
-                                        if (continuation.isActive) continuation.resumeWith(Result.failure(
-                                            IllegalStateException("Ошибка WAV-плеера: $what/$extra")
-                                        ))
-                                        true
-                                    }
-                                    continuation.invokeOnCancellation {
-                                        try { player.pause() } catch (_: Exception) {}
-                                        try { player.stop() } catch (_: Exception) {}
-                                    }
-                                    player.start()
-                                }
-                            }
-                        } finally {
-                            if (activePlayer === player) activePlayer = null
-                            try { player.release() } catch (_: Exception) {}
-                        }
-                    } finally {
-                        audioFile.delete()
-                    }
-                }
-                latestError("")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (piperError: Exception) {
-                if (playbackGeneration != thisPlayback) {
-                    throw CancellationException("Playback interrupted")
-                }
-                throw IllegalStateException(
-                    "Не удалось получить голос Piper с сервера: " +
-                        (piperError.message ?: piperError.javaClass.simpleName),
-                    piperError
-                )
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (playbackGeneration != thisPlayback) {
-                throw CancellationException("Playback interrupted")
-            }
-            latestError("Не удалось озвучить ответ: " + (e.message ?: e.javaClass.simpleName))
-        } finally {
-            speaking = false
-            if (latestActive && playbackGeneration == thisPlayback) {
-                kotlinx.coroutines.delay(350)
-                startListening()
-            }
-        }
-    }
-
-    DisposableEffect(tts) {
-        onDispose { tts.stop(); tts.shutdown() }
-    }
-
-    Column(
-        modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text("FLAMER VOICE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-        Spacer(Modifier.height(8.dp))
-        Text(if (active) "Разговор с Огоньком" else "Голосовой разговор", color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(20.dp))
-        FlameBuddy(
-            sending || listening || speaking,
-            Modifier.size(230.dp).clickable {
-                if (!active) {
-                    beginConversation()
-                } else if (speaking) {
-                    playbackGeneration++
-                    try { activePlayer?.stop() } catch (_: Exception) {}
-                    tts.stop()
-                    recognizer?.cancel()
-                    latestListening(false)
-                } else if (!sending && !listening) {
-                    startListening()
-                }
-            },
-            when {
-                sending -> "thinking_hard"
-                speaking -> "talking"
-                listening -> "listening"
-                active -> "greeting"
-                else -> "idle"
-            },
-            speaking
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            when {
-                !active -> "Коснись Огонька, чтобы начать"
-                listening -> "Слушаю тебя…"
-                sending -> "Думаю над ответом…"
-                speaking -> "Говорю. Коснись меня, чтобы перебить"
-                else -> "Я рядом. Говори или коснись Огонька"
-            },
-            color = if (listening) Orange else White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.height(14.dp))
-        Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ТЫ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text(draft.ifBlank { "Твоя речь появится здесь…" }, color = if (draft.isBlank()) Muted else White, fontSize = 14.sp)
-                if (reply.isNotBlank()) {
-                    Divider(color = Raised)
-                    Text("FLAMER", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text(reply, color = White, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        if (error.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Text(error, color = Color(0xFFFF8A75), fontSize = 12.sp, lineHeight = 17.sp)
-        }
-        Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = {
-                if (active) {
-                    active = false
-                    playbackGeneration++
-                    try { activePlayer?.stop() } catch (_: Exception) {}
-                    tts.stop()
-                    recognizer?.cancel()
-                    latestListening(false)
-                } else {
-                    beginConversation()
-                }
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = if (active) Color(0xFF3A3C43) else Orange)
-        ) {
-            Icon(if (active) Icons.Default.MicOff else Icons.Default.Mic, null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (active) "Завершить разговор" else "Начать разговор")
-        }
-        Text("Во время ответа коснись Огонька — он замолчит и снова начнёт слушать.", color = Muted, fontSize = 11.sp)
-    }
-}
-
-
-
-
-
-private val EXPLAINABLE_TERMS = listOf(
-    "API" to "API — способ, которым две программы обмениваются запросами и данными. Например, приложение обращается к AI Core через API.",
-    "LLM" to "LLM — большая языковая модель, обученная понимать и создавать текст, отвечать на вопросы и работать с контекстом.",
-    "нейросеть" to "Нейросеть — математическая модель, которая учится находить закономерности на примерах. Она вычисляет вероятные ответы, а не думает как человек.",
-    "токен" to "Токен — небольшой фрагмент текста, которым модель измеряет входные данные и ответ. Это может быть слово, часть слова или знак.",
-    "промпт" to "Промпт — инструкция или запрос, который задаёт модели задачу, контекст и желаемый формат ответа.",
-    "backend" to "Backend — серверная часть приложения: обработка запросов, логика, базы данных и связь с внешними сервисами.",
-    "бэкенд" to "Бэкенд — серверная часть приложения: обработка запросов, логика, базы данных и связь с внешними сервисами.",
-    "frontend" to "Frontend — интерфейс, который видит человек: экраны, кнопки, анимации и другие элементы приложения.",
-    "фронтенд" to "Фронтенд — пользовательская часть приложения, с которой человек непосредственно взаимодействует.",
-    "база данных" to "База данных — организованное хранилище информации, откуда приложение сохраняет и получает записи.",
-    "git" to "Git — система контроля версий. Она хранит историю изменений кода и помогает безопасно работать над проектом.",
-    "github" to "GitHub — платформа для хранения Git-репозиториев, совместной разработки и автоматической сборки приложений.",
-    "docker" to "Docker упаковывает приложение и его зависимости в контейнер, чтобы оно одинаково запускалось в разных окружениях.",
-    "deploy" to "Deploy — публикация новой версии приложения или сервера в рабочем окружении.",
-    "деплой" to "Деплой — публикация обновлённого кода на сервере, чтобы им можно было пользоваться.",
-    "компиляция" to "Компиляция — преобразование исходного кода в формат, который может выполнить устройство или виртуальная машина.",
-    "алгоритм" to "Алгоритм — последовательность шагов, которая приводит к определённому результату.",
-    "машинное обучение" to "Машинное обучение — подход, при котором система находит закономерности в данных и использует их для прогнозов или решений.",
-    "контекстное окно" to "Контекстное окно — объём текста и данных, который модель может учитывать в рамках одного запроса.",
-    "эмбеддинг" to "Эмбеддинг — числовое представление текста или другого объекта, которое помогает сравнивать смысл и искать похожее.",
-    "векторная база" to "Векторная база данных хранит числовые представления объектов и позволяет находить материалы по смысловой близости.",
-    "асинхронность" to "Асинхронность позволяет выполнять длительные операции, например сетевые запросы, не блокируя интерфейс приложения.",
-    "кэш" to "Кэш — временное хранилище часто используемых данных, чтобы получать их быстрее и не выполнять одну работу повторно.",
-    "библиотека" to "Библиотека — готовый набор кода, который разработчик подключает к своему проекту."
-)
-
 private fun findExplainableTerm(text: String): Pair<String, String>? {
     val lower = text.lowercase()
     return EXPLAINABLE_TERMS
@@ -1367,58 +973,6 @@ private fun findExplainableTerm(text: String): Pair<String, String>? {
                 leftOk && rightOk
             }
         }
-}
-
-private fun splitSpeechText(source: String, maxLength: Int = 180): List<String> {
-    val normalized = source.replace(Regex("\\s+"), " ").trim()
-    if (normalized.length <= maxLength) return listOf(normalized)
-    val chunks = mutableListOf<String>()
-    var remaining = normalized
-    while (remaining.length > maxLength) {
-        var cut = remaining.lastIndexOf(' ', maxLength)
-        if (cut < maxLength / 2) cut = maxLength
-        else {
-            val sentenceCut = maxOf(
-                remaining.lastIndexOf('.', cut),
-                remaining.lastIndexOf('!', cut),
-                remaining.lastIndexOf('?', cut),
-                remaining.lastIndexOf(';', cut)
-            )
-            if (sentenceCut > maxLength / 2) cut = sentenceCut + 1
-        }
-        chunks += remaining.substring(0, cut).trim()
-        remaining = remaining.substring(cut).trim()
-    }
-    if (remaining.isNotBlank()) chunks += remaining
-    return chunks
-}
-
-private fun ttsLanguageReady(context: Context) {
-    // The fallback engine is configured when a reply needs to be spoken.
-}
-
-private suspend fun requestNeuralVoice(context: Context, text: String, voiceGender: String): File = withContext(Dispatchers.IO) {
-    val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
-    if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
-    val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
-        requestMethod = "POST"
-        connectTimeout = 20000
-        readTimeout = 120000
-        doOutput = true
-        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-    }
-    try {
-        val body = JSONObject().put("text", text).put("voice", voiceGender).toString()
-        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        val status = connection.responseCode
-        if (status !in 200..299) {
-            val message = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            throw IllegalStateException("Сервер озвучки ответил: $status $message")
-        }
-        val bytes = connection.inputStream.use { it.readBytes() }
-        if (bytes.isEmpty()) throw IllegalStateException("Сервер вернул пустое аудио.")
-        File.createTempFile("flamer_voice_", ".wav", context.cacheDir).also { it.writeBytes(bytes) }
-    } finally { connection.disconnect() }
 }
 
 @Composable
@@ -1460,7 +1014,7 @@ private fun HistoryScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier = Modifier, voiceGender: String, onVoiceGenderChange: (String) -> Unit) {
+private fun SettingsScreen(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Настройки", color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
@@ -1468,23 +1022,6 @@ private fun SettingsScreen(modifier: Modifier = Modifier, voiceGender: String, o
                 Text("FLAMER AI CORE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("Модель подключена через Groq", color = White, fontSize = 15.sp)
                 Text("flamer-ai-core.onrender.com", color = Muted, fontSize = 12.sp)
-            }
-        }
-        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ГОЛОС ОГОНЬКА", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("Выбери голос для голосового режима", color = White, fontSize = 14.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { onVoiceGenderChange("female") }, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = if (voiceGender == "female") Orange else Raised)) {
-                        Text("Женский")
-                    }
-                    Button(onClick = { onVoiceGenderChange("male") }, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = if (voiceGender == "male") Orange else Raised)) {
-                        Text("Мужской")
-                    }
-                }
-                Text(if (voiceGender == "female") "Ирина · Piper neural" else "Денис · Piper neural", color = Muted, fontSize = 12.sp)
             }
         }
         Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
@@ -1502,7 +1039,6 @@ private suspend fun sendToFlamerCore(
     message: String,
     context: Context,
     imageUri: Uri? = null,
-    voiceMode: Boolean = false
 ): String = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
@@ -1514,7 +1050,7 @@ private suspend fun sendToFlamerCore(
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
     try {
-        val body = JSONObject().put("message", message).put("voice_mode", voiceMode)
+        val body = JSONObject().put("message", message)
         if (imageUri != null) {
             val mime = context.contentResolver.getType(imageUri) ?: "image/jpeg"
             if (mime !in setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")) throw IllegalArgumentException("Поддерживаются фото JPEG, PNG, WebP и GIF.")
