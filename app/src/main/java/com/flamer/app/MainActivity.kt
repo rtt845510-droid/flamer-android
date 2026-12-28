@@ -58,12 +58,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Bg = Color(0xFF101114)
-private val Panel = Color(0xFF1B1D22)
-private val Raised = Color(0xFF25282E)
-private val Orange = Color(0xFFFF7139)
-private val White = Color(0xFFF4F4F5)
-private val Muted = Color(0xFF969AA4)
+private val Bg = Color(0xFF0D0F12)
+private val Panel = Color(0xFF171A1F)
+private val Raised = Color(0xFF20242A)
+private val Orange = Color(0xFFE58A5B)
+private val White = Color(0xFFF3F0ED)
+private val Muted = Color(0xFF9299A3)
+private val Border = Color(0xFF2A2F36)
+private val SoftText = Color(0xFFBCC1C8)
 private const val PREFS = "flamer_chats"
 private const val DATA = "sessions"
 
@@ -138,10 +140,21 @@ private fun FlamerApp(context: Context) {
     Scaffold(
         containerColor = Bg,
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF15171B)) {
-                NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Default.ChatBubbleOutline, null) }, label = { Text("Чат") })
-                NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Default.History, null) }, label = { Text("История") })
-                NavigationBarItem(tab == 3, { tab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настройки") })
+            NavigationBar(containerColor = Color(0xFF111419), contentColor = White, tonalElevation = 0.dp) {
+                val navColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Orange, selectedTextColor = White,
+                    indicatorColor = Color(0xFF33271F),
+                    unselectedIconColor = Muted, unselectedTextColor = Muted
+                )
+                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
+                    icon = { Icon(Icons.Default.ChatBubbleOutline, null) },
+                    label = { Text("Чат", fontWeight = if (tab == 0) FontWeight.SemiBold else FontWeight.Normal) }, colors = navColors)
+                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
+                    icon = { Icon(Icons.Default.History, null) },
+                    label = { Text("История", fontWeight = if (tab == 1) FontWeight.SemiBold else FontWeight.Normal) }, colors = navColors)
+                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 },
+                    icon = { Icon(Icons.Default.Settings, null) },
+                    label = { Text("Настройки", fontWeight = if (tab == 3) FontWeight.SemiBold else FontWeight.Normal) }, colors = navColors)
             }
         }
     ) { padding ->
@@ -276,15 +289,23 @@ private fun ChatScreen(
 
     Column(modifier.fillMaxSize().imePadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("FLAMER", color = White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.4.sp)
-                Text("ТВОЙ ИИ-КОМПАНЬОН", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("FLAMER", color = White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.8.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF79B58C)))
+                    Text("ЛИЧНЫЙ AI-КОМПАНЬОН", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.Medium)
+                }
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onNew) { Icon(Icons.Default.Add, "Новый чат", tint = White) }
+            Surface(onClick = onNew, color = Panel, shape = RoundedCornerShape(14.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Border), modifier = Modifier.size(43.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Add, "Новый чат", tint = Orange, modifier = Modifier.size(21.dp))
+                }
+            }
         }
 
         val messages = chat?.messages.orEmpty()
@@ -429,10 +450,30 @@ private fun ChatScreen(
             )
 
             if (messages.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("Привет. Я FLAMER.", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                        Text("Коснись Огонька или напиши мне.", color = Muted, fontSize = 14.sp)
+                Box(Modifier.fillMaxSize().padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF20242A), Color(0xFF171A1F))))
+                            .padding(horizontal = 21.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(13.dp)
+                    ) {
+                        Text("ВАШЕ ПРОСТРАНСТВО", color = Orange, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                        Text("Давай начнём\\nс чего-нибудь важного.", color = White, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Задай вопрос, обсуди идею или просто подумай вслух. Я на связи.", color = SoftText, fontSize = 14.sp, lineHeight = 21.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text("МОЖНО НАЧАТЬ С ЭТОГО", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                        listOf("Помоги разобраться в сложной теме", "Давай придумаем новый проект", "Составь план на сегодня").forEach { prompt ->
+                            Surface(onClick = { onDraft(prompt) }, color = Color(0xFF252A31),
+                                shape = RoundedCornerShape(13.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Border.copy(alpha = 0.75f)),
+                                modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(prompt, color = SoftText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text("↗", color = Orange, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -446,19 +487,24 @@ private fun ChatScreen(
                         if (msg.user) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Surface(
-                                    color = Color(0xFF25272D),
-                                    shape = RoundedCornerShape(22.dp)
+                                    color = Color(0xFF292D34),
+                                    shape = RoundedCornerShape(topStart = 21.dp, topEnd = 21.dp, bottomStart = 21.dp, bottomEnd = 7.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Border.copy(alpha = 0.7f))
                                 ) {
-                                    Text(msg.text, color = Color(0xFFE7E7E9), fontSize = 15.sp, lineHeight = 23.sp,
-                                        modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 17.dp, vertical = 13.dp))
+                                    Text(msg.text, color = Color(0xFFF0EFED), fontSize = 14.sp, lineHeight = 22.sp,
+                                        modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 12.dp))
                                 }
                             }
                         } else {
                             Column(Modifier.fillMaxWidth().padding(end = 24.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(7.dp).clip(CircleShape).background(Orange))
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(Orange))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("FLAMER", color = Color(0xFFE7B09A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.0.sp)
+                                    Text("FLAMER", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.25.sp)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("·", color = Muted, fontSize = 12.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("AI", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp)
                                 }
                                 Spacer(Modifier.height(7.dp))
                                 val shownText = if (index == messages.lastIndex && typingTarget == msg.text) typingText else msg.text
@@ -615,17 +661,18 @@ private fun ChatScreen(
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)
-                .clip(RoundedCornerShape(26.dp)).background(Raised).padding(start = 17.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
+                .clip(RoundedCornerShape(22.dp)).background(Color(0xFF1B1F25))
+                .padding(start = 9.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onPickImage, enabled = !sending, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Default.AddPhotoAlternate, "Прикрепить фото", tint = if (sending) Muted else Orange)
+            IconButton(onClick = onPickImage, enabled = !sending, modifier = Modifier.size(39.dp)) {
+                Icon(Icons.Default.AddPhotoAlternate, "Прикрепить фото", tint = if (sending) Muted else SoftText, modifier = Modifier.size(20.dp))
             }
             BasicTextField(
                 value = draft, onValueChange = onDraft,
                 modifier = Modifier.weight(1f).padding(vertical = 11.dp),
-                textStyle = TextStyle(color = White, fontSize = 15.sp),
+                textStyle = TextStyle(color = White, fontSize = 14.sp),
                 cursorBrush = Brush.verticalGradient(listOf(Orange, Color(0xFFFFB17F))),
                 maxLines = 5,
                 decorationBox = { inner ->
@@ -634,8 +681,8 @@ private fun ChatScreen(
             )
             IconButton(
                 onClick = onSend, enabled = (draft.isNotBlank() || imageAttached) && !sending,
-                modifier = Modifier.size(43.dp).clip(CircleShape).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF41434A))
-            ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White) }
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF353A42))
+            ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White, modifier = Modifier.size(19.dp)) }
         }
     }
 }
@@ -1118,11 +1165,17 @@ private fun HistoryScreen(
     modifier: Modifier, chats: List<Session>, onOpen: (String) -> Unit,
     onDelete: (String) -> Unit, onNew: () -> Unit
 ) {
-    Column(modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("История", color = White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+    Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("История", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Text("ТВОИ ПРЕДЫДУЩИЕ ДИАЛОГИ", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.Medium)
+            }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onNew) { Icon(Icons.Default.Add, "Новый чат", tint = Orange) }
+            Surface(onClick = onNew, color = Panel, shape = RoundedCornerShape(14.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Border), modifier = Modifier.size(43.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, "Новый чат", tint = Orange) }
+            }
         }
         if (chats.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1132,11 +1185,16 @@ private fun HistoryScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(chats, key = { it.id }) { chat ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel)
-                            .clickable { onOpen(chat.id) }.padding(start = 15.dp, end = 5.dp, top = 12.dp, bottom = 12.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel)
+                            .clickable { onOpen(chat.id) }.padding(start = 16.dp, end = 7.dp, top = 14.dp, bottom = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2B2927)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.ChatBubbleOutline, null, tint = Orange, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(chat.title, color = White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(chat.messages.size.toString() + " сообщений", color = Muted, fontSize = 11.sp)
@@ -1153,23 +1211,27 @@ private fun HistoryScreen(
 
 @Composable
 private fun SettingsScreen(modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Настройки", color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("FLAMER AI CORE", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Настройки", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            Text("УПРАВЛЕНИЕ ПРИЛОЖЕНИЕМ", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.Medium)
+        }
+        Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("FLAMER AI CORE", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                 Text("Модель подключена через Groq", color = White, fontSize = 15.sp)
                 Text("flamer-ai-core.onrender.com", color = Muted, fontSize = 12.sp)
             }
         }
-        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("ИСТОРИЯ ДИАЛОГОВ", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("ИСТОРИЯ ДИАЛОГОВ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                 Text("Переписки сохраняются локально на этом устройстве.", color = White, fontSize = 14.sp)
                 Text("Синхронизации между устройствами пока нет.", color = Muted, fontSize = 12.sp)
             }
         }
-        Text("FLAMER · 0.6.0", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(3.dp))
+        Text("FLAMER  /  VERSION 0.6.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
