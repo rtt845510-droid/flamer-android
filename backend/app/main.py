@@ -102,7 +102,7 @@ class ChatResponse(BaseModel):
     usage: dict = {}
     limits: dict = {}
 
-app = FastAPI(title=APP_NAME, version="0.6.0")
+app = FastAPI(title=APP_NAME, version="0.7.0")
 _HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0))
 
 @app.on_event("shutdown")
