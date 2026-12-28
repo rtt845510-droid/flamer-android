@@ -1,10 +1,10 @@
 package com.flamer.app
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import java.text.SimpleDateFormat
@@ -34,6 +34,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
@@ -192,7 +193,7 @@ private fun FlamerApp(context: Context) {
                             draft = ""; attachedImage = null; sending = true
                             scope.launch {
                                 try {
-                                    val answer = sendToFlamerCore(text, context, imageToSend)
+                                    val answer = sendToFlamerCore(text, context, imageToSend, old)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -210,7 +211,10 @@ private fun FlamerApp(context: Context) {
                             sending = true
                             scope.launch {
                                 try {
-                                    val answer = sendToFlamerCore(retryText, context, null)
+                                    val retryMessages = active?.messages.orEmpty()
+                                    val promptIndex = retryMessages.indexOfLast { it.user }
+                                    val previousContext = if (promptIndex > 0) retryMessages.take(promptIndex) else emptyList()
+                                    val answer = sendToFlamerCore(retryText, context, null, previousContext)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -226,20 +230,6 @@ private fun FlamerApp(context: Context) {
             else -> SettingsScreen(
                 Modifier.padding(padding), limitsJson, limitsLoading, limitsError, chats,
                 onClearHistory = { clearingHistory = true },
-                onExportHistory = {
-                    val json = JSONArray().apply {
-                        chats.forEach { chat ->
-                            put(JSONObject().put("id", chat.id).put("title", chat.title).put("updated", chat.updated)
-                                .put("messages", JSONArray().apply { chat.messages.forEach { put(JSONObject().put("text", it.text).put("user", it.user)) } }))
-                        }
-                    }.toString(2)
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/json"
-                        putExtra(Intent.EXTRA_SUBJECT, "FLAMER — экспорт истории")
-                        putExtra(Intent.EXTRA_TEXT, json)
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Экспорт истории JSON").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                },
                 onRefresh = {
                     scope.launch {
                         limitsLoading = true
@@ -290,49 +280,33 @@ private fun ChatScreen(
     val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
     val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
-    var typingTarget by remember { mutableStateOf<String?>(null) }
-    var typingText by remember { mutableStateOf("") }
     var expandedTerm by remember { mutableStateOf(false) }
     var buddyX by remember { mutableFloatStateOf(-1f) }
     var buddyY by remember { mutableFloatStateOf(-1f) }
     var buddyMood by remember { mutableStateOf("idle") }
     var roamSteps by remember { mutableIntStateOf(0) }
+    var buddyIsPinned by remember { mutableStateOf(false) }
+    var buddyMoodEvent by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     val smartTerm = remember(lastAssistant) { findExplainableTerm(lastAssistant.orEmpty()) }
-    val termHintVisible = smartTerm != null && !sending && typingTarget == null
+    val termHintVisible = smartTerm != null && !sending
 
     LaunchedEffect(termHintVisible) {
         if (!termHintVisible) expandedTerm = false
     }
 
-    LaunchedEffect(lastAssistant) {
-        if (lastAssistant != null) {
-            typingTarget = lastAssistant
-            typingText = ""
-            var i = 0
-            while (i < lastAssistant.length) {
-                val next = (i + 2).coerceAtMost(lastAssistant.length)
-                typingText = lastAssistant.substring(0, next)
-                i = next
-                kotlinx.coroutines.delay(11)
-            }
-            kotlinx.coroutines.delay(220)
-            typingTarget = null
-            typingText = ""
-        } else {
-            typingTarget = null
-            typingText = ""
+    LaunchedEffect(buddyMoodEvent) {
+        if (buddyMoodEvent > 0) {
+            kotlinx.coroutines.delay(1800L)
+            if (!sending) buddyMood = "idle"
         }
     }
-
-    val isTypingReply = typingTarget != null && typingTarget == lastAssistant && !sending
 
     Column(modifier.fillMaxSize().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FlameBuddy(false, Modifier.size(34.dp), "idle", false)
-            Spacer(Modifier.width(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("FLAMER", color = White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.8.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -352,23 +326,29 @@ private fun ChatScreen(
         val messages = chat?.messages.orEmpty()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            val maxX = (maxWidth - 76.dp).value.coerceAtLeast(0f)
-            val maxY = (maxHeight - 76.dp).value.coerceAtLeast(0f)
-            val homeX = (maxX - 7f).coerceAtLeast(0f)
-            val homeY = (maxY - 7f).coerceAtLeast(0f)
+            val buddySize = 84.dp
+            val maxX = (maxWidth - buddySize).value.coerceAtLeast(0f)
+            val maxY = (maxHeight - buddySize).value.coerceAtLeast(0f)
+            val homeX = (maxX - 8f).coerceAtLeast(0f)
+            val homeY = (maxY - 8f).coerceAtLeast(0f)
             LaunchedEffect(maxX, maxY) {
-                buddyX = homeX
-                buddyY = homeY
-                roamSteps = 0
-            }
-            LaunchedEffect(sending, isTypingReply, maxX, maxY) {
-                if (sending || isTypingReply) {
+                if (!buddyIsPinned) {
                     buddyX = homeX
                     buddyY = homeY
-                    buddyMood = if (sending) "thinking" else "talking"
+                }
+                roamSteps = 0
+            }
+            LaunchedEffect(sending, buddyIsPinned, maxX, maxY) {
+                if (sending) {
+                    if (!buddyIsPinned) {
+                        buddyX = homeX
+                        buddyY = homeY
+                    }
+                    buddyMood = "thinking"
                 } else {
                     while (true) {
                         kotlinx.coroutines.delay(kotlin.random.Random.nextLong(2600L, 4300L))
+                        if (buddyIsPinned) continue
                         if (roamSteps >= 2 || kotlin.random.Random.nextFloat() < 0.30f) {
                             buddyX = homeX
                             buddyY = homeY
@@ -381,7 +361,7 @@ private fun ChatScreen(
                             buddyMood = listOf("curious", "explore", "peek", "sniff", "stretch", "binky", "bounce", "dance", "playful", "happy", "surprised", "wink", "look", "wiggle", "yawn").random()
                         }
                         kotlinx.coroutines.delay(1500L)
-                        if (!sending && !isTypingReply) buddyMood = "idle"
+                        if (!sending && !buddyIsPinned) buddyMood = "idle"
                     }
                 }
             }
@@ -412,6 +392,16 @@ private fun ChatScreen(
                             lineHeight = 24.sp,
                             fontWeight = FontWeight.Normal
                         )
+                        Spacer(Modifier.height(8.dp))
+                        Text("Быстрый старт", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            AssistChip(onClick = { onDraft("Помоги придумать 10 необычных идей для проекта.") }, label = { Text("Идеи") }, colors = AssistChipDefaults.assistChipColors(containerColor = Raised, labelColor = SoftText))
+                            AssistChip(onClick = { onDraft("Составь пошаговый план для моей задачи.") }, label = { Text("План") }, colors = AssistChipDefaults.assistChipColors(containerColor = Raised, labelColor = SoftText))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            AssistChip(onClick = { onDraft("Объясни мне сложную тему простыми словами и на примере.") }, label = { Text("Объяснить") }, colors = AssistChipDefaults.assistChipColors(containerColor = Raised, labelColor = SoftText))
+                            AssistChip(onClick = { onDraft("Разбери мою идею: плюсы, минусы и риски.") }, label = { Text("Проверить идею") }, colors = AssistChipDefaults.assistChipColors(containerColor = Raised, labelColor = SoftText))
+                        }
                     }
                 }
             } else {
@@ -447,8 +437,10 @@ private fun ChatScreen(
                                     shape = RoundedCornerShape(topStart = 21.dp, topEnd = 21.dp, bottomStart = 21.dp, bottomEnd = 7.dp),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Orange.copy(alpha = 0.28f))
                                 ) {
-                                    Text(msg.text, color = Color(0xFFF0EFED), fontSize = 14.sp, lineHeight = 22.sp,
-                                        modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 12.dp))
+                                    SelectionContainer {
+                                        Text(msg.text, color = Color(0xFFF0EFED), fontSize = 14.sp, lineHeight = 22.sp,
+                                            modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 12.dp))
+                                    }
                                 }
                             }
                         } else {
@@ -463,18 +455,19 @@ private fun ChatScreen(
                                     Text("AI", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp)
                                 }
                                 Spacer(Modifier.height(7.dp))
-                                val shownText = if (index == messages.lastIndex && typingTarget == msg.text) typingText else msg.text
-                                MarkdownAssistantText(shownText)
-                                if (index == messages.lastIndex && !sending && !msg.text.startsWith("Не удалось получить ответ:")) {
+                                SelectionContainer { MarkdownAssistantText(msg.text) }
+                                if (!msg.text.startsWith("Не удалось получить ответ:")) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                                         TextButton(onClick = { clipboard.setText(AnnotatedString(msg.text)) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                                            Text("Копировать", color = Muted, fontSize = 11.sp)
+                                            Text("Копировать ответ", color = Muted, fontSize = 11.sp)
                                         }
-                                        TextButton(onClick = {
-                                            val retry = messages.take(index).lastOrNull { it.user }?.text.orEmpty()
-                                            if (retry.isNotBlank()) onRetry(retry)
-                                        }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                                            Text("Перегенерировать", color = Orange, fontSize = 11.sp)
+                                        if (index == messages.lastIndex && !sending) {
+                                            TextButton(onClick = {
+                                                val retry = messages.take(index).lastOrNull { it.user }?.text.orEmpty()
+                                                if (retry.isNotBlank()) onRetry(retry)
+                                            }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                                                Text("Перегенерировать", color = Orange, fontSize = 11.sp)
+                                            }
                                         }
                                     }
                                 }
@@ -528,13 +521,32 @@ private fun ChatScreen(
 
             Box(
                 Modifier.offset(x = animatedBuddyX.dp, y = animatedBuddyY.dp)
-                    .size(68.dp).zIndex(7f)
+                    .size(buddySize).zIndex(7f)
+                    .pointerInput(maxX, maxY) {
+                        detectDragGestures(
+                            onDragStart = { buddyIsPinned = true; buddyMood = "curious" },
+                            onDragEnd = { buddyMood = "happy"; buddyMoodEvent++ },
+                            onDragCancel = { buddyMood = "idle" },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                val dx = with(density) { dragAmount.x.toDp().value }
+                                val dy = with(density) { dragAmount.y.toDp().value }
+                                buddyX = (buddyX + dx).coerceIn(0f, maxX)
+                                buddyY = (buddyY + dy).coerceIn(0f, maxY)
+                            }
+                        )
+                    }
+                    .clickable {
+                        buddyIsPinned = false
+                        buddyMood = listOf("wave", "happy", "wink", "dance", "surprised", "love").random()
+                        buddyMoodEvent++
+                    }
             ) {
                 FlameBuddy(
-                    thinking = sending || isTypingReply,
+                    thinking = sending,
                     modifier = Modifier.fillMaxSize(),
                     mood = buddyMood,
-                    mouthTalking = isTypingReply
+                    mouthTalking = false
                 )
             }
         }
@@ -1074,24 +1086,57 @@ private fun HistoryScreen(
     modifier: Modifier, chats: List<Session>, query: String, onQuery: (String) -> Unit,
     onOpen: (String) -> Unit, onDelete: (String) -> Unit, onNew: () -> Unit
 ) {
-    val filtered = chats.filter { it.messages.isNotEmpty() && (query.isBlank() || it.title.contains(query, true) || it.messages.lastOrNull()?.text?.contains(query, true) == true) }
+    var selectedPeriod by remember { mutableStateOf("Все") }
+    val searched = chats.filter { chat ->
+        chat.messages.isNotEmpty() && (
+            query.isBlank() ||
+            chat.title.contains(query, true) ||
+            chat.messages.any { it.text.contains(query, true) }
+        )
+    }
+    val filtered = searched.filter { selectedPeriod == "Все" || historyGroup(it.updated) == selectedPeriod }
     val grouped = filtered.groupBy { historyGroup(it.updated) }
+    val totalMessages = chats.sumOf { it.messages.size }
+
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("История", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text("ТВОИ ПРЕДЫДУЩИЕ ДИАЛОГИ", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.Medium)
+                Text("${chats.size} диалогов · $totalMessages сообщений", color = SoftText, fontSize = 11.sp)
             }
             Spacer(Modifier.weight(1f))
             Surface(onClick = onNew, color = Panel, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border), modifier = Modifier.size(43.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Add, "Новый чат", tint = Orange) }
             }
         }
-        OutlinedTextField(value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Поиск по истории", color = Muted) }, singleLine = true, shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Orange, unfocusedBorderColor = Border, focusedTextColor = White, unfocusedTextColor = White, cursorColor = Orange))
-        if (filtered.isEmpty() && query.isBlank()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        OutlinedTextField(
+            value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Поиск по всем сообщениям", color = Muted) }, singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Orange, unfocusedBorderColor = Border, focusedTextColor = White, unfocusedTextColor = White, cursorColor = Orange)
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            listOf("Все", "Сегодня", "Вчера", "Ранее").forEach { period ->
+                FilterChip(
+                    selected = selectedPeriod == period,
+                    onClick = { selectedPeriod = period },
+                    label = { Text(period) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF33271F),
+                        selectedLabelColor = Color(0xFFFFC5A8),
+                        containerColor = Panel,
+                        labelColor = Muted
+                    )
+                )
+            }
+        }
+        Text("Найдено: ${filtered.size} диалогов", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(bottom = 2.dp))
+        if (filtered.isEmpty() && query.isBlank() && selectedPeriod == "Все") {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     FlameBuddy(false, Modifier.size(62.dp), "calm", false)
                     Text("Пока нет диалогов", color = White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -1100,15 +1145,28 @@ private fun HistoryScreen(
                 }
             }
         } else if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Ничего не найдено", color = Muted) }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("Ничего не найдено. Попробуй изменить поиск или период.", color = Muted, fontSize = 12.sp)
+            }
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 14.dp, bottom = 18.dp)) {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(top = 9.dp, bottom = 18.dp)
+            ) {
                 listOf("Сегодня", "Вчера", "Ранее").forEach { group ->
                     val groupChats = grouped[group].orEmpty()
                     if (groupChats.isNotEmpty()) {
-                        item(key = "header-$group") { Text(group.uppercase(), color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp)) }
+                        item(key = "header-$group") {
+                            Text(group.uppercase(), color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
+                        }
                         items(groupChats, key = { it.id }) { chat ->
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).clickable { onOpen(chat.id) }.padding(start = 16.dp, end = 7.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel)
+                                    .clickable { onOpen(chat.id) }
+                                    .padding(start = 16.dp, end = 7.dp, top = 14.dp, bottom = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2B2927)), contentAlignment = Alignment.Center) {
                                     Icon(Icons.Default.ChatBubbleOutline, null, tint = Orange, modifier = Modifier.size(18.dp))
                                 }
@@ -1137,11 +1195,23 @@ private fun SettingsScreen(
     error: String?,
     chats: List<Session>,
     onClearHistory: () -> Unit,
-    onExportHistory: () -> Unit,
     onRefresh: () -> Unit
 ) {
     LaunchedEffect(Unit) { onRefresh() }
+    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowEpochMs = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
     val provider = limits?.optJSONObject("provider_limits")
+    val providerSampleAt = limits?.optLong("provider_limits_updated_at_epoch_ms", 0L) ?: 0L
+    val requestReset = provider?.optString("requests_reset").orEmpty()
+    val tokenReset = provider?.optString("tokens_reset").orEmpty()
+    val storageChars = chats.sumOf { chat -> chat.title.length + chat.messages.sumOf { it.text.length } }
+    val storageKb = (storageChars * 2L / 1024L).coerceAtLeast(1L)
+
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 22.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Настройки", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
@@ -1154,11 +1224,11 @@ private fun SettingsScreen(
                 Surface(color = Color(0xFF22262C), shape = RoundedCornerShape(50.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(if (error == null && limits != null) Color(0xFF79B58C) else if (loading) Orange else Color(0xFFE07B65)))
-                        Text(when { loading -> "Холодный старт / проверка"; error != null -> "Ошибка соединения"; limits != null -> "Онлайн"; else -> "Не проверено" }, color = SoftText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(when { loading -> "Проверка AI Core"; error != null -> "Ошибка соединения"; limits != null -> "AI Core отвечает"; else -> "Не проверено" }, color = SoftText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                 }
                 Text("Сервер Flamer AI Core · адрес скрыт", color = Muted, fontSize = 11.sp)
-                TextButton(onClick = onRefresh, contentPadding = PaddingValues(0.dp)) { Text("Проверить соединение", color = Orange) }
+                TextButton(onClick = onRefresh, contentPadding = PaddingValues(0.dp), enabled = !loading) { Text(if (loading) "Проверяем…" else "Проверить соединение", color = Orange) }
             }
         }
         Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
@@ -1166,49 +1236,88 @@ private fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("ЛИМИТЫ GROQ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-                        Text("Данные непосредственно от провайдера", color = White, fontSize = 14.sp)
+                        Text("Данные из последних заголовков Groq", color = White, fontSize = 14.sp)
                     }
                     TextButton(onClick = onRefresh, enabled = !loading) { Text(if (loading) "Загрузка…" else "Обновить", color = Orange) }
                 }
                 if (error != null) {
                     Text("Не удалось загрузить: $error", color = Color(0xFFFFB18F), fontSize = 12.sp)
                 } else if (limits == null) {
-                    Text("Получаем статистику Groq…", color = Muted, fontSize = 12.sp)
+                    Text("Получаем статистику AI Core…", color = Muted, fontSize = 12.sp)
                 } else {
                     val requestRemaining = provider?.optString("requests_remaining").orEmpty()
                     val requestLimit = provider?.optString("requests_limit").orEmpty()
-                    val requestReset = provider?.optString("requests_reset").orEmpty()
                     val tokenRemaining = provider?.optString("tokens_remaining").orEmpty()
                     val tokenLimit = provider?.optString("tokens_limit").orEmpty()
-                    val tokenReset = provider?.optString("tokens_reset").orEmpty()
+
                     Text("ЗАПРОСЫ В ДЕНЬ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (requestRemaining.isNotBlank() && requestLimit.isNotBlank()) "$requestRemaining из $requestLimit осталось" else "Groq пока не прислал данные", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    if (requestReset.isNotBlank()) Text("Сброс: $requestReset", color = Muted, fontSize = 11.sp)
+                    Text(if (requestRemaining.isNotBlank() && requestLimit.isNotBlank()) "$requestRemaining из $requestLimit осталось" else "Ждём первый ответ Groq", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (requestReset.isNotBlank()) {
+                        Text("Окно запросов обновится: ${formatGroqResetCountdown(requestReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 11.sp)
+                    }
                     Divider(color = Border)
                     Text("ТОКЕНЫ В МИНУТУ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (tokenRemaining.isNotBlank() && tokenLimit.isNotBlank()) "$tokenRemaining из $tokenLimit осталось" else "Groq пока не прислал данные", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    if (tokenReset.isNotBlank()) Text("Сброс: $tokenReset", color = Muted, fontSize = 11.sp)
+                    Text(if (tokenRemaining.isNotBlank() && tokenLimit.isNotBlank()) "$tokenRemaining из $tokenLimit осталось" else "Ждём первый ответ Groq", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (tokenReset.isNotBlank()) {
+                        Text("Окно токенов обновится: ${formatGroqResetCountdown(tokenReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 11.sp)
+                    }
+                    if (providerSampleAt > 0L) {
+                        Text("Последние заголовки Groq: ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(providerSampleAt))}", color = SoftText, fontSize = 10.sp)
+                    } else {
+                        Text("Точные таймеры появятся после первого ответа модели.", color = SoftText, fontSize = 10.sp)
+                    }
                     Divider(color = Border)
                     Text("ИСПОЛЬЗОВАНИЕ FLAMER СЕГОДНЯ (UTC)", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Text("Запросы: ${limits.optInt("requests_used_by_flamer_today")}", color = White, fontSize = 13.sp)
                     Text("Токены: ${limits.optInt("total_tokens_used_by_flamer_today")}  ·  вход: ${limits.optInt("input_tokens_used_by_flamer_today")}  ·  ответ: ${limits.optInt("output_tokens_used_by_flamer_today")}", color = White, fontSize = 13.sp)
-                    Text("Счётчик учитывает запросы через FLAMER. Если этот Groq-ключ используется ещё где-то, внешние запросы в счётчик FLAMER не входят.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
-                    Text("Groq не предоставляет здесь точный остаток дневных токенов. Поэтому мы его не выдумываем.", color = SoftText, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text("Счётчик учитывает запросы через FLAMER. Запросы других приложений с тем же Groq-ключом сюда не входят. На бесплатном Render счётчик может сброситься при перезапуске сервера.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text("Groq показывает лимит запросов в сутки и лимит токенов в минуту. Дневной остаток токенов через эти заголовки не получить.", color = SoftText, fontSize = 11.sp, lineHeight = 16.sp)
                 }
             }
         }
         Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("ДАННЫЕ И ИСТОРИЯ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-                Text("Диалогов: ${chats.size}. История хранится локально на этом устройстве.", color = White, fontSize = 13.sp)
-                OutlinedButton(onClick = onExportHistory, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Экспорт истории (JSON)", color = White) }
+                Text("Диалогов: ${chats.size} · сообщений: ${chats.sumOf { it.messages.size }}", color = White, fontSize = 13.sp)
+                Text("История хранится локально на этом устройстве. Примерный объём текста: ${storageKb} КБ.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
                 OutlinedButton(onClick = onClearHistory, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF8B78))) { Text("Очистить историю") }
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("FLAMER  /  VERSION 0.6.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
+        Text("FLAMER  /  VERSION 0.7.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
     }
 }
+
+private fun parseGroqResetSeconds(raw: String): Double? {
+    val value = raw.trim()
+    val match = Regex("""^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?$""", RegexOption.IGNORE_CASE).matchEntire(value)
+        ?: return value.removeSuffix("s").toDoubleOrNull()
+    val parts = match.groupValues.drop(1)
+    if (parts.all { it.isBlank() }) return null
+    val hours = parts[0].toDoubleOrNull() ?: 0.0
+    val minutes = parts[1].toDoubleOrNull() ?: 0.0
+    val seconds = parts[2].toDoubleOrNull() ?: 0.0
+    return hours * 3600.0 + minutes * 60.0 + seconds
+}
+
+private fun formatGroqResetCountdown(raw: String, sampledAt: Long, now: Long): String {
+    val resetSeconds = parseGroqResetSeconds(raw) ?: return "нет корректных данных"
+    if (sampledAt <= 0L) return "ожидаем отметку времени Groq"
+    val elapsed = (now - sampledAt).coerceAtLeast(0L) / 1000.0
+    val remaining = resetSeconds - elapsed
+    if (remaining <= 0.0) return "окно должно было обновиться · ждём свежий ответ Groq"
+    var seconds = kotlin.math.ceil(remaining).toLong()
+    val hours = seconds / 3600L
+    seconds %= 3600L
+    val minutes = seconds / 60L
+    seconds %= 60L
+    return when {
+        hours > 0L -> "${hours}ч ${minutes}м ${seconds}с"
+        minutes > 0L -> "${minutes}м ${seconds}с"
+        else -> "${seconds}с"
+    }
+}
+
 
 private suspend fun fetchFlamerLimits(context: Context): JSONObject = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
@@ -1231,6 +1340,7 @@ private suspend fun sendToFlamerCore(
     message: String,
     context: Context,
     imageUri: Uri? = null,
+    previousMessages: List<Msg> = emptyList(),
 ): String = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
@@ -1242,7 +1352,15 @@ private suspend fun sendToFlamerCore(
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
     try {
-        val body = JSONObject().put("message", message)
+        val history = JSONArray().apply {
+            previousMessages.takeLast(12).forEach { item ->
+                val content = item.text.takeLast(4000)
+                if (content.isNotBlank()) put(JSONObject()
+                    .put("role", if (item.user) "user" else "assistant")
+                    .put("content", content))
+            }
+        }
+        val body = JSONObject().put("message", message).put("history", history)
         if (imageUri != null) {
             val mime = context.contentResolver.getType(imageUri) ?: "image/jpeg"
             if (mime !in setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")) throw IllegalArgumentException("Поддерживаются фото JPEG, PNG, WebP и GIF.")

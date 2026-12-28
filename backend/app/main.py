@@ -32,10 +32,12 @@ def _load_state():
     try:
         data = json.loads(STATE_FILE.read_text())
         if data.get("date") != _utc_day():
-            return {"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "limits": {}}
+            return {"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "limits": {}, "limits_updated_at_epoch_ms": None}
+        data.setdefault("limits_updated_at_epoch_ms", None)
+        data.setdefault("limits", {})
         return data
     except Exception:
-        return {"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "limits": {}}
+        return {"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "limits": {}, "limits_updated_at_epoch_ms": None}
 
 _usage = _load_state()
 
@@ -72,9 +74,9 @@ SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компань
 описывай только то, что действительно видно, отделяй наблюдения от догадок.
 Не утверждай, что у тебя есть доступ к устройству, файлам, интернету,
 памяти или инструментам, если они не переданы тебе явно.
-Пока ты работаешь в первой версии FLAMER AI Core: у тебя нет постоянной
-долговременной памяти между отдельными запросами. Не притворяйся, что помнишь
-то, чего нет в текущем сообщении.
+Ты получаешь историю текущего диалога в предыдущих сообщениях запроса.
+Учитывай её, сохраняй нить разговора и не проси повторять уже сказанное.
+Между отдельными диалогами постоянной долговременной памяти пока нет.
 
 Когда пишешь или исправляешь код, оформляй его так же аккуратно, как сильный
 современный AI coding assistant: используй Markdown code fences с точным языком,
@@ -82,8 +84,13 @@ SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компань
 Код внутри блока должен быть готов к копированию и запуску, без пропусков.
 Не выдумывай API, параметры и результаты запуска."""
 
+class HistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
+    history: list[HistoryMessage] = Field(default_factory=list, max_length=18)
     image_data: str | None = Field(default=None, max_length=10_000_000)
 
 class ChatResponse(BaseModel):
@@ -93,7 +100,7 @@ class ChatResponse(BaseModel):
     usage: dict = {}
     limits: dict = {}
 
-app = FastAPI(title=APP_NAME, version="0.4.0")
+app = FastAPI(title=APP_NAME, version="0.5.0")
 _HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0))
 
 @app.on_event("shutdown")
@@ -109,7 +116,8 @@ async def health():
 async def limits():
     async with STATE_LOCK:
         if _usage.get("date") != _utc_day():
-            _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0})
+            _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                           "limits": {}, "limits_updated_at_epoch_ms": None})
             _save_state()
         return {
             "provider": "groq",
@@ -120,6 +128,7 @@ async def limits():
             "output_tokens_used_by_flamer_today": _usage["output_tokens"],
             "total_tokens_used_by_flamer_today": _usage["total_tokens"],
             "provider_limits": _usage.get("limits", {}),
+            "provider_limits_updated_at_epoch_ms": _usage.get("limits_updated_at_epoch_ms"),
             "daily_token_remaining": None,
             "note": "Groq does not expose a universal daily-token-remaining value in these response headers. Usage counts include requests sent through this FLAMER backend only."
         }
@@ -149,8 +158,15 @@ async def chat(request: ChatRequest):
         ]
         selected_model = VISION_MODEL
 
+    chat_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for item in request.history[-12:]:
+        history_text = item.content.strip()
+        if history_text:
+            chat_messages.append({"role": item.role, "content": history_text[-4000:]})
+    chat_messages.append({"role": "user", "content": message_content})
+
     payload = {"model": selected_model,
-        "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": message_content}],
+        "messages": chat_messages,
         "stream": False, "max_completion_tokens": 2048}
     started = time.perf_counter()
     try:
@@ -158,10 +174,12 @@ async def chat(request: ChatRequest):
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, json=payload)
         async with STATE_LOCK:
             if _usage.get("date") != _utc_day():
-                _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0})
+                _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                               "limits": {}, "limits_updated_at_epoch_ms": None})
             snapshot = _header_snapshot(response.headers)
             if snapshot:
                 _usage["limits"] = snapshot
+                _usage["limits_updated_at_epoch_ms"] = int(time.time() * 1000)
             _save_state()
         response.raise_for_status()
         data = response.json()
@@ -198,7 +216,8 @@ async def chat(request: ChatRequest):
             "total_tokens": int(raw_usage.get("total_tokens") or 0)}
     async with STATE_LOCK:
         if _usage.get("date") != _utc_day():
-            _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0})
+            _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                           "limits": {}, "limits_updated_at_epoch_ms": None})
         _usage["requests"] += 1
         _usage["input_tokens"] += used["input_tokens"]
         _usage["output_tokens"] += used["output_tokens"]
