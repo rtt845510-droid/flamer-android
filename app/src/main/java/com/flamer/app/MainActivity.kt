@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 private val Bg = Color(0xFF0B0D10)
 private val Panel = Color(0xFF15181E)
@@ -878,7 +879,7 @@ private fun MessagePhotoTile(path: String, modifier: Modifier = Modifier) {
     if (imageBitmap != null) {
         Image(bitmap = imageBitmap, contentDescription = "Открыть фото на весь экран", contentScale = ContentScale.Crop,
             modifier = modifier.clip(RoundedCornerShape(11.dp)).clickable { previewOpen = true })
-        if (previewOpen) Dialog(onDismissRequest = { previewOpen = false }) {
+        if (previewOpen) Dialog(onDismissRequest = { previewOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f)).clickable { previewOpen = false }, contentAlignment = Alignment.Center) {
                 Image(bitmap = imageBitmap, contentDescription = "Полноэкранный просмотр фото", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f))
