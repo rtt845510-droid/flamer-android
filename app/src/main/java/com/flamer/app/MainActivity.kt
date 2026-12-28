@@ -459,7 +459,7 @@ private fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
                         Text("ВАШЕ ПРОСТРАНСТВО", color = Orange, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                        Text("Давай начнём\\nс чего-нибудь важного.", color = White, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Давай начнём\nс чего-нибудь важного.", color = White, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold)
                         Text("Задай вопрос, обсуди идею или просто подумай вслух. Я на связи.", color = SoftText, fontSize = 14.sp, lineHeight = 21.sp)
                         Spacer(Modifier.height(2.dp))
                         Text("МОЖНО НАЧАТЬ С ЭТОГО", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
