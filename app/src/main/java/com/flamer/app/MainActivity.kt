@@ -3,6 +3,7 @@ package com.flamer.app
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -80,7 +81,7 @@ private val SoftText = Color(0xFFBCC1C8)
 private const val PREFS = "flamer_chats"
 private const val DATA = "sessions"
 
-data class Msg(val text: String, val user: Boolean)
+data class Msg(val text: String, val user: Boolean, val imagePath: String? = null)
 data class Session(val id: String, val title: String, val updated: Long, val messages: List<Msg>)
 
 class MainActivity : ComponentActivity() {
@@ -101,7 +102,8 @@ private fun readChats(context: Context): List<Session> = try {
         val item = array.getJSONObject(i)
         val arr = item.optJSONArray("messages") ?: JSONArray()
         val msgs = (0 until arr.length()).map { j ->
-            val m = arr.getJSONObject(j); Msg(m.optString("text"), m.optBoolean("user"))
+            val m = arr.getJSONObject(j)
+            Msg(m.optString("text"), m.optBoolean("user"), m.optString("imagePath").takeIf { it.isNotBlank() })
         }
         Session(item.optString("id"), item.optString("title"), item.optLong("updated"), msgs)
     }.sortedByDescending { it.updated }
@@ -111,7 +113,9 @@ private fun writeChats(context: Context, chats: List<Session>) {
     val array = JSONArray()
     chats.forEach { chat ->
         val msgs = JSONArray()
-        chat.messages.forEach { msgs.put(JSONObject().put("text", it.text).put("user", it.user)) }
+        chat.messages.forEach {
+            msgs.put(JSONObject().put("text", it.text).put("user", it.user).put("imagePath", it.imagePath ?: ""))
+        }
         array.put(JSONObject().put("id", chat.id).put("title", chat.title).put("updated", chat.updated).put("messages", msgs))
     }
     context.getSharedPreferences(PREFS, 0).edit().putString(DATA, array.toString()).apply()
@@ -124,6 +128,9 @@ private fun FlamerApp(context: Context) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var reasoningEffort by remember {
+        mutableStateOf(context.getSharedPreferences(PREFS, 0).getString("reasoning_effort", "low") ?: "low")
+    }
     var limitsJson by remember { mutableStateOf<JSONObject?>(null) }
     var limitsLoading by remember { mutableStateOf(false) }
     var limitsError by remember { mutableStateOf<String?>(null) }
@@ -229,18 +236,28 @@ private fun FlamerApp(context: Context) {
                 { attachedImage = null },
                 { createChat() },
                 {
-                    val text = draft.trim().ifBlank { if (attachedImage != null) "Подробно проанализируй это изображение." else "" }
+                    val caption = draft.trim()
                     val imageToSend = attachedImage
-                    if ((text.isNotEmpty() || imageToSend != null) && !sending) {
+                    val promptText = caption.ifBlank { if (imageToSend != null) "Подробно проанализируй это изображение." else "" }
+                    if ((caption.isNotEmpty() || imageToSend != null) && !sending) {
                         val id = active?.id ?: ""
                         if (id.isNotBlank()) {
-                            val userText = if (imageToSend != null) "📷 Изображение\n$text" else text
                             val old = active?.messages.orEmpty()
-                            saveMessages(id, old + Msg(userText, true), if (old.isEmpty()) text.take(42) else null)
+                            saveMessages(id, old + Msg(caption, true), if (old.isEmpty()) caption.take(42).ifBlank { "Фото" } else null)
                             draft = ""; attachedImage = null; sending = true
                             scope.launch {
                                 try {
-                                    val answer = sendToFlamerCore(text, context, imageToSend, old)
+                                    if (imageToSend != null) {
+                                        val savedImagePath = withContext(Dispatchers.IO) { saveChatImage(context, imageToSend) }
+                                        val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
+                                        val lastIndex = current.indexOfLast { it.user && it.text == caption && it.imagePath == null }
+                                        if (lastIndex >= 0) {
+                                            val updated = current.toMutableList()
+                                            updated[lastIndex] = updated[lastIndex].copy(imagePath = savedImagePath)
+                                            saveMessages(id, updated)
+                                        }
+                                    }
+                                    val answer = sendToFlamerCore(promptText, context, imageToSend, old, reasoningEffort)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -261,7 +278,7 @@ private fun FlamerApp(context: Context) {
                                     val retryMessages = active?.messages.orEmpty()
                                     val promptIndex = retryMessages.indexOfLast { it.user }
                                     val previousContext = if (promptIndex > 0) retryMessages.take(promptIndex) else emptyList()
-                                    val answer = sendToFlamerCore(retryText, context, null, previousContext)
+                                    val answer = sendToFlamerCore(retryText, context, null, previousContext, reasoningEffort)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -271,6 +288,11 @@ private fun FlamerApp(context: Context) {
                             }
                         }
                     }
+                },
+                reasoningEffort = reasoningEffort,
+                onReasoningEffort = {
+                    reasoningEffort = it
+                    context.getSharedPreferences(PREFS, 0).edit().putString("reasoning_effort", it).apply()
                 }
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, historyQuery, { historyQuery = it }, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
