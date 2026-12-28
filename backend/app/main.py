@@ -91,6 +91,7 @@ class HistoryMessage(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     history: list[HistoryMessage] = Field(default_factory=list, max_length=18)
+    reasoning_effort: Literal["low", "medium", "high"] = "low"
     image_data: str | None = Field(default=None, max_length=10_000_000)
 
 class ChatResponse(BaseModel):
@@ -100,7 +101,7 @@ class ChatResponse(BaseModel):
     usage: dict = {}
     limits: dict = {}
 
-app = FastAPI(title=APP_NAME, version="0.5.0")
+app = FastAPI(title=APP_NAME, version="0.6.0")
 _HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0))
 
 @app.on_event("shutdown")
@@ -167,7 +168,8 @@ async def chat(request: ChatRequest):
 
     payload = {"model": selected_model,
         "messages": chat_messages,
-        "stream": False, "max_completion_tokens": 2048}
+        "reasoning_effort": request.reasoning_effort,
+        "stream": False, "max_completion_tokens": 4096 if request.reasoning_effort == "high" else 3072 if request.reasoning_effort == "medium" else 2048}
     started = time.perf_counter()
     try:
         response = await _HTTP_CLIENT.post(GROQ_URL,

@@ -3,6 +3,7 @@ package com.flamer.app
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +22,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,7 +83,7 @@ private val SoftText = Color(0xFFBCC1C8)
 private const val PREFS = "flamer_chats"
 private const val DATA = "sessions"
 
-data class Msg(val text: String, val user: Boolean)
+data class Msg(val text: String, val user: Boolean, val imagePath: String? = null)
 data class Session(val id: String, val title: String, val updated: Long, val messages: List<Msg>)
 
 class MainActivity : ComponentActivity() {
@@ -101,7 +104,8 @@ private fun readChats(context: Context): List<Session> = try {
         val item = array.getJSONObject(i)
         val arr = item.optJSONArray("messages") ?: JSONArray()
         val msgs = (0 until arr.length()).map { j ->
-            val m = arr.getJSONObject(j); Msg(m.optString("text"), m.optBoolean("user"))
+            val m = arr.getJSONObject(j)
+            Msg(m.optString("text"), m.optBoolean("user"), m.optString("imagePath").takeIf { it.isNotBlank() })
         }
         Session(item.optString("id"), item.optString("title"), item.optLong("updated"), msgs)
     }.sortedByDescending { it.updated }
@@ -111,7 +115,9 @@ private fun writeChats(context: Context, chats: List<Session>) {
     val array = JSONArray()
     chats.forEach { chat ->
         val msgs = JSONArray()
-        chat.messages.forEach { msgs.put(JSONObject().put("text", it.text).put("user", it.user)) }
+        chat.messages.forEach {
+            msgs.put(JSONObject().put("text", it.text).put("user", it.user).put("imagePath", it.imagePath ?: ""))
+        }
         array.put(JSONObject().put("id", chat.id).put("title", chat.title).put("updated", chat.updated).put("messages", msgs))
     }
     context.getSharedPreferences(PREFS, 0).edit().putString(DATA, array.toString()).apply()
@@ -124,6 +130,9 @@ private fun FlamerApp(context: Context) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var reasoningEffort by remember {
+        mutableStateOf(context.getSharedPreferences(PREFS, 0).getString("reasoning_effort", "low") ?: "low")
+    }
     var limitsJson by remember { mutableStateOf<JSONObject?>(null) }
     var limitsLoading by remember { mutableStateOf(false) }
     var limitsError by remember { mutableStateOf<String?>(null) }
@@ -229,18 +238,28 @@ private fun FlamerApp(context: Context) {
                 { attachedImage = null },
                 { createChat() },
                 {
-                    val text = draft.trim().ifBlank { if (attachedImage != null) "Подробно проанализируй это изображение." else "" }
+                    val caption = draft.trim()
                     val imageToSend = attachedImage
-                    if ((text.isNotEmpty() || imageToSend != null) && !sending) {
+                    val promptText = caption.ifBlank { if (imageToSend != null) "Подробно проанализируй это изображение." else "" }
+                    if ((caption.isNotEmpty() || imageToSend != null) && !sending) {
                         val id = active?.id ?: ""
                         if (id.isNotBlank()) {
-                            val userText = if (imageToSend != null) "📷 Изображение\n$text" else text
                             val old = active?.messages.orEmpty()
-                            saveMessages(id, old + Msg(userText, true), if (old.isEmpty()) text.take(42) else null)
+                            saveMessages(id, old + Msg(caption, true), if (old.isEmpty()) caption.take(42).ifBlank { "Фото" } else null)
                             draft = ""; attachedImage = null; sending = true
                             scope.launch {
                                 try {
-                                    val answer = sendToFlamerCore(text, context, imageToSend, old)
+                                    if (imageToSend != null) {
+                                        val savedImagePath = withContext(Dispatchers.IO) { saveChatImage(context, imageToSend) }
+                                        val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
+                                        val lastIndex = current.indexOfLast { it.user && it.text == caption && it.imagePath == null }
+                                        if (lastIndex >= 0) {
+                                            val updated = current.toMutableList()
+                                            updated[lastIndex] = updated[lastIndex].copy(imagePath = savedImagePath)
+                                            saveMessages(id, updated)
+                                        }
+                                    }
+                                    val answer = sendToFlamerCore(promptText, context, imageToSend, old, reasoningEffort)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -261,7 +280,7 @@ private fun FlamerApp(context: Context) {
                                     val retryMessages = active?.messages.orEmpty()
                                     val promptIndex = retryMessages.indexOfLast { it.user }
                                     val previousContext = if (promptIndex > 0) retryMessages.take(promptIndex) else emptyList()
-                                    val answer = sendToFlamerCore(retryText, context, null, previousContext)
+                                    val answer = sendToFlamerCore(retryText, context, null, previousContext, reasoningEffort)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -271,6 +290,11 @@ private fun FlamerApp(context: Context) {
                             }
                         }
                     }
+                },
+                reasoningEffort = reasoningEffort,
+                onReasoningEffort = {
+                    reasoningEffort = it
+                    context.getSharedPreferences(PREFS, 0).edit().putString("reasoning_effort", it).apply()
                 }
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, historyQuery, { historyQuery = it }, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
@@ -323,7 +347,8 @@ private fun FlamerApp(context: Context) {
 private fun ChatScreen(
     modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
     sending: Boolean, imageUri: Uri?, onPickImage: () -> Unit, onClearImage: () -> Unit,
-    onNew: () -> Unit, onSend: () -> Unit, onRetry: (String) -> Unit
+    onNew: () -> Unit, onSend: () -> Unit, onRetry: (String) -> Unit,
+    reasoningEffort: String, onReasoningEffort: (String) -> Unit
 ) {
     val imageAttached = imageUri != null
     val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
@@ -335,7 +360,9 @@ private fun ChatScreen(
     var buddyMood by remember { mutableStateOf("idle") }
     var roamSteps by remember { mutableIntStateOf(0) }
     var buddyIsPinned by remember { mutableStateOf(false) }
+    var buddyIsDragging by remember { mutableStateOf(false) }
     var buddyMoodEvent by remember { mutableIntStateOf(0) }
+    var buddyBubbleText by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val smartTerm = remember(lastAssistant) { findExplainableTerm(lastAssistant.orEmpty()) }
     val termHintVisible = smartTerm != null && !sending
@@ -346,7 +373,8 @@ private fun ChatScreen(
 
     LaunchedEffect(buddyMoodEvent) {
         if (buddyMoodEvent > 0) {
-            kotlinx.coroutines.delay(1800L)
+            kotlinx.coroutines.delay(2400L)
+            buddyBubbleText = null
             if (!sending) buddyMood = "idle"
         }
     }
@@ -389,10 +417,11 @@ private fun ChatScreen(
             }
             LaunchedEffect(sending, buddyIsPinned, maxX, maxY) {
                 if (sending) {
-                    if (!buddyIsPinned) {
-                        buddyX = homeX
-                        buddyY = homeY
-                    }
+                    buddyIsPinned = false
+                    buddyIsDragging = false
+                    buddyBubbleText = null
+                    buddyX = homeX
+                    buddyY = homeY
                     buddyMood = "thinking"
                 } else {
                     while (true) {
@@ -414,7 +443,11 @@ private fun ChatScreen(
                     }
                 }
             }
-            val buddyTravelSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 52f)
+            val buddyTravelSpring: AnimationSpec<Float> = if (buddyIsDragging) {
+                snap()
+            } else {
+                spring(dampingRatio = 0.88f, stiffness = 105f)
+            }
             val animatedBuddyX by animateFloatAsState(buddyX.coerceIn(0f, maxX), animationSpec = buddyTravelSpring, label = "flamer_buddy_x")
             val animatedBuddyY by animateFloatAsState(buddyY.coerceIn(0f, maxY), animationSpec = buddyTravelSpring, label = "flamer_buddy_y")
 
@@ -486,9 +519,29 @@ private fun ChatScreen(
                                     shape = RoundedCornerShape(topStart = 21.dp, topEnd = 21.dp, bottomStart = 21.dp, bottomEnd = 7.dp),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Orange.copy(alpha = 0.28f))
                                 ) {
-                                    SelectionContainer {
-                                        Text(msg.text, color = Color(0xFFF0EFED), fontSize = 14.sp, lineHeight = 22.sp,
-                                            modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 12.dp))
+                                    Column(
+                                        Modifier.widthIn(max = 300.dp).padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        msg.imagePath?.let { path ->
+                                            val imageBitmap = remember(path) {
+                                                try { BitmapFactory.decodeFile(path)?.asImageBitmap() } catch (_: Exception) { null }
+                                            }
+                                            if (imageBitmap != null) {
+                                                Image(
+                                                    bitmap = imageBitmap,
+                                                    contentDescription = "Прикреплённое фото",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(13.dp))
+                                                )
+                                            }
+                                        }
+                                        if (msg.text.isNotBlank()) {
+                                            SelectionContainer {
+                                                Text(msg.text, color = Color(0xFFF0EFED), fontSize = 14.sp, lineHeight = 22.sp,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -573,9 +626,23 @@ private fun ChatScreen(
                     .size(buddySize).zIndex(7f)
                     .pointerInput(maxX, maxY) {
                         detectDragGestures(
-                            onDragStart = { buddyIsPinned = true; buddyMood = "curious" },
-                            onDragEnd = { buddyMood = "happy"; buddyMoodEvent++ },
-                            onDragCancel = { buddyMood = "idle" },
+                            onDragStart = {
+                                buddyIsPinned = true
+                                buddyIsDragging = true
+                                buddyMood = "curious"
+                                buddyBubbleText = "Опа! Куда отправимся?"
+                                buddyMoodEvent++
+                            },
+                            onDragEnd = {
+                                buddyIsDragging = false
+                                buddyMood = "happy"
+                                buddyBubbleText = "Мне здесь нравится!"
+                                buddyMoodEvent++
+                            },
+                            onDragCancel = {
+                                buddyIsDragging = false
+                                buddyMood = "idle"
+                            },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 val dx = with(density) { dragAmount.x.toDp().value }
@@ -587,10 +654,36 @@ private fun ChatScreen(
                     }
                     .clickable {
                         buddyIsPinned = false
+                        buddyIsDragging = false
                         buddyMood = listOf("wave", "happy", "wink", "dance", "surprised", "love").random()
+                        buddyBubbleText = listOf(
+                            "Привет! Я тут 🔥",
+                            "Ну что, чем займёмся?",
+                            "Погладить решил? Мне нравится 😄",
+                            "Есть для меня задачка?",
+                            "Я готов к приключениям!",
+                            "Эй, не забывай обо мне 😉"
+                        ).random()
                         buddyMoodEvent++
                     }
             ) {
+                buddyBubbleText?.let { phrase ->
+                    Surface(
+                        color = Color(0xFF292B31),
+                        shape = RoundedCornerShape(15.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Orange.copy(alpha = 0.3f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.align(Alignment.TopCenter).offset(y = (-52).dp).widthIn(max = 190.dp).zIndex(9f)
+                    ) {
+                        Text(
+                            phrase,
+                            color = Color(0xFFFFD6C2),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
                 FlameBuddy(
                     thinking = sending,
                     modifier = Modifier.fillMaxSize(),
@@ -607,13 +700,42 @@ private fun ChatScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = Panel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
                     Row(Modifier.padding(7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (previewBitmap != null) Image(previewBitmap, null, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
+                        if (previewBitmap != null) Image(previewBitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
                         else Icon(Icons.Default.AddPhotoAlternate, null, tint = Orange, modifier = Modifier.size(28.dp))
-                        Text("Фото готово к отправке", color = SoftText, fontSize = 12.sp)
+                        Text("Фото прикреплено", color = SoftText, fontSize = 12.sp)
                         TextButton(onClick = onClearImage) { Text("Убрать", color = Orange) }
                     }
                 }
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text("МЫШЛЕНИЕ", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+            listOf("low" to "Быстро", "medium" to "Баланс", "high" to "Глубоко").forEach { (value, label) ->
+                FilterChip(
+                    selected = reasoningEffort == value,
+                    onClick = { onReasoningEffort(value) },
+                    label = { Text(label, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF3A2A22),
+                        selectedLabelColor = Color(0xFFFFC5A8),
+                        containerColor = Panel,
+                        labelColor = Muted
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = reasoningEffort == value,
+                        borderColor = Border,
+                        selectedBorderColor = Orange.copy(alpha = 0.55f)
+                    )
+                )
+            }
+        }
+        if (reasoningEffort == "high") {
+            Text("Глубокое мышление использует больше токенов и может отвечать дольше.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 20.dp))
         }
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1300,15 +1422,35 @@ private fun SettingsScreen(
                     val requestLimit = provider?.optString("requests_limit").orEmpty()
                     val tokenRemaining = provider?.optString("tokens_remaining").orEmpty()
                     val tokenLimit = provider?.optString("tokens_limit").orEmpty()
+                    val requestFraction = quotaRemainingFraction(requestRemaining, requestLimit)
+                    val tokenFraction = quotaRemainingFraction(tokenRemaining, tokenLimit)
 
                     Text("ЗАПРОСЫ В ДЕНЬ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (requestRemaining.isNotBlank() && requestLimit.isNotBlank()) "$requestRemaining из $requestLimit осталось" else "Ждём первый ответ Groq", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    requestFraction?.let { fraction ->
+                        LinearProgressIndicator(
+                            progress = fraction,
+                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                            color = Orange,
+                            trackColor = Border
+                        )
+                        Text("${(fraction * 100).roundToInt()}% лимита запросов осталось", color = Muted, fontSize = 10.sp)
+                    }
                     if (requestReset.isNotBlank()) {
                         Text("Окно запросов обновится: ${formatGroqResetCountdown(requestReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 11.sp)
                     }
                     Divider(color = Border)
                     Text("ТОКЕНЫ В МИНУТУ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (tokenRemaining.isNotBlank() && tokenLimit.isNotBlank()) "$tokenRemaining из $tokenLimit осталось" else "Ждём первый ответ Groq", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    tokenFraction?.let { fraction ->
+                        LinearProgressIndicator(
+                            progress = fraction,
+                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                            color = Orange,
+                            trackColor = Border
+                        )
+                        Text("${(fraction * 100).roundToInt()}% лимита токенов осталось", color = Muted, fontSize = 10.sp)
+                    }
                     if (tokenReset.isNotBlank()) {
                         Text("Окно токенов обновится: ${formatGroqResetCountdown(tokenReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 11.sp)
                     }
@@ -1340,8 +1482,15 @@ private fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("FLAMER  /  VERSION 0.7.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
+        Text("FLAMER  /  VERSION 0.8.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
     }
+}
+
+private fun quotaRemainingFraction(remaining: String, limit: String): Float? {
+    val left = remaining.trim().replace(",", ".").toDoubleOrNull() ?: return null
+    val total = limit.trim().replace(",", ".").toDoubleOrNull() ?: return null
+    if (total <= 0.0) return null
+    return (left / total).toFloat().coerceIn(0f, 1f)
 }
 
 private fun parseGroqResetSeconds(raw: String): Double? {
@@ -1375,6 +1524,25 @@ private fun formatGroqResetCountdown(raw: String, sampledAt: Long, now: Long): S
 }
 
 
+private fun saveChatImage(context: Context, uri: Uri): String {
+    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: throw IllegalStateException("Не удалось сохранить прикреплённое фото.")
+    if (bytes.isEmpty() || bytes.size > 7 * 1024 * 1024) {
+        throw IllegalArgumentException("Размер фото должен быть не больше 7 МБ.")
+    }
+    val mime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+    val extension = when (mime) {
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        else -> "jpg"
+    }
+    val directory = File(context.filesDir, "chat_images").apply { mkdirs() }
+    val target = File(directory, "${UUID.randomUUID()}.$extension")
+    target.writeBytes(bytes)
+    return target.absolutePath
+}
+
 private suspend fun fetchFlamerLimits(context: Context): JSONObject = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
@@ -1397,6 +1565,7 @@ private suspend fun sendToFlamerCore(
     context: Context,
     imageUri: Uri? = null,
     previousMessages: List<Msg> = emptyList(),
+    reasoningEffort: String = "low",
 ): String = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
@@ -1410,13 +1579,17 @@ private suspend fun sendToFlamerCore(
     try {
         val history = JSONArray().apply {
             previousMessages.takeLast(12).forEach { item ->
-                val content = item.text.takeLast(4000)
+                val content = item.text.takeLast(4000).ifBlank {
+                    if (item.user && item.imagePath != null) "[Пользователь ранее прикреплял изображение.]" else ""
+                }
                 if (content.isNotBlank()) put(JSONObject()
                     .put("role", if (item.user) "user" else "assistant")
                     .put("content", content))
             }
         }
-        val body = JSONObject().put("message", message).put("history", history)
+        val body = JSONObject().put("message", message)
+            .put("history", history)
+            .put("reasoning_effort", reasoningEffort)
         if (imageUri != null) {
             val mime = context.contentResolver.getType(imageUri) ?: "image/jpeg"
             if (mime !in setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")) throw IllegalArgumentException("Поддерживаются фото JPEG, PNG, WebP и GIF.")
