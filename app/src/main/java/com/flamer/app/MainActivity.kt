@@ -1020,8 +1020,8 @@ private fun VoiceScreen(
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ru-RU")
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 350L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 500L)
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 250L)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 }
@@ -1382,8 +1382,8 @@ private suspend fun requestNeuralVoice(context: Context, text: String, voiceGend
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/voice").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
-        connectTimeout = 10000
-        readTimeout = 45000
+        connectTimeout = 20000
+        readTimeout = 120000
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
@@ -1488,8 +1488,8 @@ private suspend fun sendToFlamerCore(
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/chat").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
-        connectTimeout = if (voiceMode) 10000 else 20000
-        readTimeout = if (voiceMode) 60000 else 120000
+        connectTimeout = 20000
+        readTimeout = 120000
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
     }
