@@ -359,7 +359,9 @@ private fun ChatScreen(
     var buddyMood by remember { mutableStateOf("idle") }
     var roamSteps by remember { mutableIntStateOf(0) }
     var buddyIsPinned by remember { mutableStateOf(false) }
+    var buddyIsDragging by remember { mutableStateOf(false) }
     var buddyMoodEvent by remember { mutableIntStateOf(0) }
+    var buddyBubbleText by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val smartTerm = remember(lastAssistant) { findExplainableTerm(lastAssistant.orEmpty()) }
     val termHintVisible = smartTerm != null && !sending
@@ -370,7 +372,8 @@ private fun ChatScreen(
 
     LaunchedEffect(buddyMoodEvent) {
         if (buddyMoodEvent > 0) {
-            kotlinx.coroutines.delay(1800L)
+            kotlinx.coroutines.delay(2400L)
+            buddyBubbleText = null
             if (!sending) buddyMood = "idle"
         }
     }
@@ -413,10 +416,11 @@ private fun ChatScreen(
             }
             LaunchedEffect(sending, buddyIsPinned, maxX, maxY) {
                 if (sending) {
-                    if (!buddyIsPinned) {
-                        buddyX = homeX
-                        buddyY = homeY
-                    }
+                    buddyIsPinned = false
+                    buddyIsDragging = false
+                    buddyBubbleText = null
+                    buddyX = homeX
+                    buddyY = homeY
                     buddyMood = "thinking"
                 } else {
                     while (true) {
@@ -438,7 +442,11 @@ private fun ChatScreen(
                     }
                 }
             }
-            val buddyTravelSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 52f)
+            val buddyTravelSpring: AnimationSpec<Float> = if (buddyIsDragging) {
+                snap()
+            } else {
+                spring(dampingRatio = 0.88f, stiffness = 105f)
+            }
             val animatedBuddyX by animateFloatAsState(buddyX.coerceIn(0f, maxX), animationSpec = buddyTravelSpring, label = "flamer_buddy_x")
             val animatedBuddyY by animateFloatAsState(buddyY.coerceIn(0f, maxY), animationSpec = buddyTravelSpring, label = "flamer_buddy_y")
 
@@ -617,9 +625,23 @@ private fun ChatScreen(
                     .size(buddySize).zIndex(7f)
                     .pointerInput(maxX, maxY) {
                         detectDragGestures(
-                            onDragStart = { buddyIsPinned = true; buddyMood = "curious" },
-                            onDragEnd = { buddyMood = "happy"; buddyMoodEvent++ },
-                            onDragCancel = { buddyMood = "idle" },
+                            onDragStart = {
+                                buddyIsPinned = true
+                                buddyIsDragging = true
+                                buddyMood = "curious"
+                                buddyBubbleText = "Опа! Куда отправимся?"
+                                buddyMoodEvent++
+                            },
+                            onDragEnd = {
+                                buddyIsDragging = false
+                                buddyMood = "happy"
+                                buddyBubbleText = "Мне здесь нравится!"
+                                buddyMoodEvent++
+                            },
+                            onDragCancel = {
+                                buddyIsDragging = false
+                                buddyMood = "idle"
+                            },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 val dx = with(density) { dragAmount.x.toDp().value }
@@ -631,10 +653,36 @@ private fun ChatScreen(
                     }
                     .clickable {
                         buddyIsPinned = false
+                        buddyIsDragging = false
                         buddyMood = listOf("wave", "happy", "wink", "dance", "surprised", "love").random()
+                        buddyBubbleText = listOf(
+                            "Привет! Я тут 🔥",
+                            "Ну что, чем займёмся?",
+                            "Погладить решил? Мне нравится 😄",
+                            "Есть для меня задачка?",
+                            "Я готов к приключениям!",
+                            "Эй, не забывай обо мне 😉"
+                        ).random()
                         buddyMoodEvent++
                     }
             ) {
+                buddyBubbleText?.let { phrase ->
+                    Surface(
+                        color = Color(0xFF292B31),
+                        shape = RoundedCornerShape(15.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Orange.copy(alpha = 0.3f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.align(Alignment.TopCenter).offset(y = (-52).dp).widthIn(max = 190.dp).zIndex(9f)
+                    ) {
+                        Text(
+                            phrase,
+                            color = Color(0xFFFFD6C2),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
                 FlameBuddy(
                     thinking = sending,
                     modifier = Modifier.fillMaxSize(),
