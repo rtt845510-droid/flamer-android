@@ -1579,7 +1579,9 @@ private suspend fun sendToFlamerCore(
     try {
         val history = JSONArray().apply {
             previousMessages.takeLast(12).forEach { item ->
-                val content = item.text.takeLast(4000)
+                val content = item.text.takeLast(4000).ifBlank {
+                    if (item.user && item.imagePath != null) "[Пользователь ранее прикреплял изображение.]" else ""
+                }
                 if (content.isNotBlank()) put(JSONObject()
                     .put("role", if (item.user) "user" else "assistant")
                     .put("content", content))
