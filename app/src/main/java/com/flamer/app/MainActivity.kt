@@ -568,17 +568,21 @@ private fun ChatScreen(
                                         Modifier.widthIn(max = 300.dp).padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        (msg.imagePaths.ifEmpty { msg.imagePath?.let { listOf(it) }.orEmpty() }).forEach { path ->
-                                            val imageBitmap = remember(path) {
-                                                try { BitmapFactory.decodeFile(path)?.asImageBitmap() } catch (_: Exception) { null }
+                                        val photoPaths = msg.imagePaths.ifEmpty { msg.imagePath?.let { listOf(it) }.orEmpty() }.take(3)
+                                        when (photoPaths.size) {
+                                            1 -> MessagePhotoTile(photoPaths[0], Modifier.fillMaxWidth().heightIn(max = 260.dp))
+                                            2 -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                photoPaths.forEach { path ->
+                                                    MessagePhotoTile(path, Modifier.weight(1f).aspectRatio(1f))
+                                                }
                                             }
-                                            if (imageBitmap != null) {
-                                                Image(
-                                                    bitmap = imageBitmap,
-                                                    contentDescription = "Прикреплённое фото",
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(13.dp))
-                                                )
+                                            3 -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    photoPaths.take(2).forEach { path ->
+                                                        MessagePhotoTile(path, Modifier.weight(1f).aspectRatio(1.05f))
+                                                    }
+                                                }
+                                                MessagePhotoTile(photoPaths[2], Modifier.fillMaxWidth().aspectRatio(2.15f))
                                             }
                                         }
                                         if (msg.text.isNotBlank()) {
@@ -617,6 +621,13 @@ private fun ChatScreen(
                                             }
                                         }
                                     }
+                                    Text(
+                                        "ИИ может ошибаться. Проверяй важную информацию.",
+                                        color = Muted.copy(alpha = 0.78f),
+                                        fontSize = 9.sp,
+                                        lineHeight = 13.sp,
+                                        modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                                    )
                                 }
                             }
                         }
@@ -779,8 +790,32 @@ private fun ChatScreen(
                 }
             )
             Box {
+                val arrowRotation by animateFloatAsState(
+                    targetValue = if (reasoningMenuOpen) 180f else 0f,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    label = "reasoning_arrow_rotation"
+                )
+                val arrowPulse = rememberInfiniteTransition(label = "reasoning_arrow_pulse")
+                val arrowScale by arrowPulse.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 1.12f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(850, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "reasoning_arrow_scale"
+                )
                 IconButton(onClick = { reasoningMenuOpen = true }, enabled = !sending, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.KeyboardArrowDown, "Выбрать мышление", tint = Orange, modifier = Modifier.size(25.dp))
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        "Выбрать мышление",
+                        tint = Orange,
+                        modifier = Modifier.size(25.dp).graphicsLayer {
+                            rotationZ = arrowRotation
+                            scaleX = if (reasoningMenuOpen) 1f else arrowScale
+                            scaleY = if (reasoningMenuOpen) 1f else arrowScale
+                        }
+                    )
                 }
                 DropdownMenu(
                     expanded = reasoningMenuOpen,
@@ -810,12 +845,20 @@ private fun ChatScreen(
                 modifier = Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF353A42))
             ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White, modifier = Modifier.size(19.dp)) }
         }
-        Text(
-            "ИИ может ошибаться. Проверяй важную информацию.",
-            color = Muted.copy(alpha = 0.78f),
-            fontSize = 9.sp,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+    }
+}
+
+@Composable
+private fun MessagePhotoTile(path: String, modifier: Modifier = Modifier) {
+    val imageBitmap = remember(path) {
+        try { BitmapFactory.decodeFile(path)?.asImageBitmap() } catch (_: Exception) { null }
+    }
+    if (imageBitmap != null) {
+        Image(
+            bitmap = imageBitmap,
+            contentDescription = "Прикреплённое фото",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(RoundedCornerShape(11.dp))
         )
     }
 }
