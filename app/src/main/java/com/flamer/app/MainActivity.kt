@@ -293,6 +293,10 @@ private fun ChatScreen(
     var typingTarget by remember { mutableStateOf<String?>(null) }
     var typingText by remember { mutableStateOf("") }
     var expandedTerm by remember { mutableStateOf(false) }
+    var buddyX by remember { mutableFloatStateOf(-1f) }
+    var buddyY by remember { mutableFloatStateOf(-1f) }
+    var buddyMood by remember { mutableStateOf("idle") }
+    var roamSteps by remember { mutableIntStateOf(0) }
     val smartTerm = remember(lastAssistant) { findExplainableTerm(lastAssistant.orEmpty()) }
     val termHintVisible = smartTerm != null && !sending && typingTarget == null
 
@@ -348,6 +352,42 @@ private fun ChatScreen(
         val messages = chat?.messages.orEmpty()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val maxX = (maxWidth - 76.dp).value.coerceAtLeast(0f)
+            val maxY = (maxHeight - 76.dp).value.coerceAtLeast(0f)
+            val homeX = (maxX - 7f).coerceAtLeast(0f)
+            val homeY = (maxY - 7f).coerceAtLeast(0f)
+            LaunchedEffect(maxX, maxY) {
+                buddyX = homeX
+                buddyY = homeY
+                roamSteps = 0
+            }
+            LaunchedEffect(sending, isTypingReply, maxX, maxY) {
+                if (sending || isTypingReply) {
+                    buddyX = homeX
+                    buddyY = homeY
+                    buddyMood = if (sending) "thinking" else "talking"
+                } else {
+                    while (true) {
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(2600L, 4300L))
+                        if (roamSteps >= 2 || kotlin.random.Random.nextFloat() < 0.30f) {
+                            buddyX = homeX
+                            buddyY = homeY
+                            roamSteps = 0
+                            buddyMood = listOf("rest", "sleepy", "yawn", "calm").random()
+                        } else {
+                            buddyX = kotlin.random.Random.nextFloat() * (maxX - 4f).coerceAtLeast(0f)
+                            buddyY = kotlin.random.Random.nextFloat() * (maxY - 4f).coerceAtLeast(0f)
+                            roamSteps++
+                            buddyMood = listOf("curious", "explore", "peek", "sniff", "stretch", "binky", "bounce", "dance", "playful", "happy", "surprised", "wink", "look", "wiggle", "yawn").random()
+                        }
+                        kotlinx.coroutines.delay(1500L)
+                        if (!sending && !isTypingReply) buddyMood = "idle"
+                    }
+                }
+            }
+            val buddyTravelSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 52f)
+            val animatedBuddyX by animateFloatAsState(buddyX.coerceIn(0f, maxX), animationSpec = buddyTravelSpring, label = "flamer_buddy_x")
+            val animatedBuddyY by animateFloatAsState(buddyY.coerceIn(0f, maxY), animationSpec = buddyTravelSpring, label = "flamer_buddy_y")
 
             if (messages.isEmpty()) {
                 Box(
@@ -486,7 +526,17 @@ private fun ChatScreen(
                 }
             }
 
-
+            Box(
+                Modifier.offset(x = animatedBuddyX.dp, y = animatedBuddyY.dp)
+                    .size(68.dp).zIndex(7f)
+            ) {
+                FlameBuddy(
+                    thinking = sending || isTypingReply,
+                    modifier = Modifier.fillMaxSize(),
+                    mood = buddyMood,
+                    mouthTalking = isTypingReply
+                )
+            }
         }
 
         if (imageUri != null) {
