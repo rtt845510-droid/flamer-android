@@ -113,6 +113,9 @@ private fun FlamerApp(context: Context) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var limitsJson by remember { mutableStateOf<JSONObject?>(null) }
+    var limitsLoading by remember { mutableStateOf(false) }
+    var limitsError by remember { mutableStateOf<String?>(null) }
     var attachedImage by remember { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachedImage = it }
     var deleting by remember { mutableStateOf<String?>(null) }
@@ -208,7 +211,18 @@ private fun FlamerApp(context: Context) {
                 }
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
-            else -> SettingsScreen(Modifier.padding(padding))
+            else -> SettingsScreen(
+                Modifier.padding(padding), limitsJson, limitsLoading, limitsError,
+                onRefresh = {
+                    scope.launch {
+                        limitsLoading = true
+                        limitsError = null
+                        try { limitsJson = fetchFlamerLimits(context) }
+                        catch (e: Exception) { limitsError = e.message ?: "Не удалось получить статистику" }
+                        finally { limitsLoading = false }
+                    }
+                }
+            )
         }
     }
 
@@ -1243,7 +1257,15 @@ private fun HistoryScreen(
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier = Modifier) {
+private fun SettingsScreen(
+    modifier: Modifier = Modifier,
+    limits: JSONObject?,
+    loading: Boolean,
+    error: String?,
+    onRefresh: () -> Unit
+) {
+    LaunchedEffect(Unit) { onRefresh() }
+    val provider = limits?.optJSONObject("provider_limits")
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Настройки", color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
@@ -1257,6 +1279,42 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
             }
         }
         Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("ЛИМИТЫ GROQ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                        Text("Данные непосредственно от провайдера", color = White, fontSize = 14.sp)
+                    }
+                    TextButton(onClick = onRefresh, enabled = !loading) { Text(if (loading) "Загрузка…" else "Обновить", color = Orange) }
+                }
+                if (error != null) {
+                    Text("Не удалось загрузить: $error", color = Color(0xFFFFB18F), fontSize = 12.sp)
+                } else if (limits == null) {
+                    Text("Получаем статистику Groq…", color = Muted, fontSize = 12.sp)
+                } else {
+                    val requestRemaining = provider?.optString("requests_remaining").orEmpty()
+                    val requestLimit = provider?.optString("requests_limit").orEmpty()
+                    val requestReset = provider?.optString("requests_reset").orEmpty()
+                    val tokenRemaining = provider?.optString("tokens_remaining").orEmpty()
+                    val tokenLimit = provider?.optString("tokens_limit").orEmpty()
+                    val tokenReset = provider?.optString("tokens_reset").orEmpty()
+                    Text("ЗАПРОСЫ В ДЕНЬ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (requestRemaining.isNotBlank() && requestLimit.isNotBlank()) "$requestRemaining из $requestLimit осталось" else "Groq пока не прислал данные", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (requestReset.isNotBlank()) Text("Сброс: $requestReset", color = Muted, fontSize = 11.sp)
+                    Divider(color = Border)
+                    Text("ТОКЕНЫ В МИНУТУ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (tokenRemaining.isNotBlank() && tokenLimit.isNotBlank()) "$tokenRemaining из $tokenLimit осталось" else "Groq пока не прислал данные", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (tokenReset.isNotBlank()) Text("Сброс: $tokenReset", color = Muted, fontSize = 11.sp)
+                    Divider(color = Border)
+                    Text("ИСПОЛЬЗОВАНИЕ FLAMER СЕГОДНЯ (UTC)", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Запросы: ${limits.optInt("requests_used_by_flamer_today")}", color = White, fontSize = 13.sp)
+                    Text("Токены: ${limits.optInt("total_tokens_used_by_flamer_today")}  ·  вход: ${limits.optInt("input_tokens_used_by_flamer_today")}  ·  ответ: ${limits.optInt("output_tokens_used_by_flamer_today")}", color = White, fontSize = 13.sp)
+                    Text("Счётчик учитывает запросы через FLAMER. Если этот Groq-ключ используется ещё где-то, внешние запросы в счётчик FLAMER не входят.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text("Groq не предоставляет здесь точный остаток дневных токенов. Поэтому мы его не выдумываем.", color = SoftText, fontSize = 11.sp, lineHeight = 16.sp)
+                }
+            }
+        }
+        Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("ИСТОРИЯ ДИАЛОГОВ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                 Text("Переписки сохраняются локально на этом устройстве.", color = White, fontSize = 14.sp)
@@ -1266,6 +1324,23 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(3.dp))
         Text("FLAMER  /  VERSION 0.6.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
     }
+}
+
+private suspend fun fetchFlamerLimits(context: Context): JSONObject = withContext(Dispatchers.IO) {
+    val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
+    if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
+    val connection = (URL("$base/v1/limits").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 15000
+        readTimeout = 20000
+    }
+    try {
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (status !in 200..299) throw IllegalStateException("Сервер вернул ошибку ($status).")
+        JSONObject(text)
+    } finally { connection.disconnect() }
 }
 
 private suspend fun sendToFlamerCore(
