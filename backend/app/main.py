@@ -1,10 +1,6 @@
 import asyncio
-import io
-import wave
 import logging
-from functools import lru_cache
 from pathlib import Path
-from threading import Lock
 import base64
 import binascii
 import os
@@ -12,24 +8,17 @@ import re
 import time
 from typing import Literal
 
-from piper import PiperVoice
 import httpx
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("flamer.voice")
+logger = logging.getLogger("flamer.ai_core")
 
 APP_NAME = "FLAMER AI Core"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = os.getenv("FLAMER_MODEL", "openai/gpt-oss-120b")
 VISION_MODEL = os.getenv("FLAMER_VISION_MODEL", "qwen/qwen3.8-27b")
-PIPER_MODELS = {
-    "female": os.getenv("FLAMER_PIPER_FEMALE_MODEL", "/app/models/ru_RU-irina-medium.onnx"),
-    "male": os.getenv("FLAMER_PIPER_MALE_MODEL", "/app/models/ru_RU-denis-medium.onnx"),
-}
-_PIPER_LOCK = Lock()
 MAX_IMAGE_BYTES = 7 * 1024 * 1024
 
 SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компаньон пользователя.
@@ -60,7 +49,6 @@ SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компань
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     image_data: str | None = Field(default=None, max_length=10_000_000)
-    voice_mode: bool = False
 
 
 class ChatResponse(BaseModel):
@@ -69,25 +57,8 @@ class ChatResponse(BaseModel):
     provider: Literal["groq"] = "groq"
 
 
-class VoiceRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=12000)
-    voice: Literal["female", "male"] = "female"
-
-
 app = FastAPI(title=APP_NAME, version="0.3.0")
 _HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0))
-
-
-@app.on_event("startup")
-async def warm_voice_model():
-    # Warm the default voice once per process so the first user request
-    # does not pay the ONNX model-loading cost.
-    try:
-        started = time.perf_counter()
-        await asyncio.to_thread(_load_piper_voice, PIPER_MODELS["female"])
-        logger.info("Piper warmup completed in %.0f ms", (time.perf_counter() - started) * 1000)
-    except Exception:
-        logger.exception("Piper warmup failed; model will load on first request")
 
 
 @app.on_event("shutdown")
@@ -103,8 +74,6 @@ async def health():
         "provider": "groq",
         "model": MODEL,
         "vision_model": VISION_MODEL,
-        "tts_provider": "piper",
-        "tts_voices": {key: Path(path).name for key, path in PIPER_MODELS.items()},
         "configured": bool(os.getenv("GROQ_API_KEY")),
     }
 
@@ -139,13 +108,6 @@ async def chat(request: ChatRequest):
 
     system_prompt = SYSTEM_PROMPT
     max_tokens = 2048
-    if request.voice_mode and not request.image_data:
-        system_prompt += (
-            "\n\nГОЛОСОВОЙ РЕЖИМ: отвечай естественно, как в живом разговоре. "
-            "Начинай сразу с сути. Обычно 1–3 коротких предложения, максимум 350 символов. "
-            "Не используй Markdown, списки и длинные вступления. Не обрывай важный смысл."
-        )
-        max_tokens = 384
 
     payload = {
         "model": selected_model,
@@ -194,64 +156,10 @@ async def chat(request: ChatRequest):
         raise HTTPException(status_code=502, detail="Groq вернул пустой ответ.")
 
     logger.info(
-        "Chat completed in %.0f ms (voice_mode=%s, model=%s)",
+        "Chat completed in %.0f ms (model=%s)",
         (time.perf_counter() - chat_started) * 1000,
-        request.voice_mode,
         selected_model,
     )
     return ChatResponse(reply=reply.strip(), model=data.get("model", selected_model))
 
 
-@lru_cache(maxsize=2)
-def _load_piper_voice(model_path_value: str) -> PiperVoice:
-    model_path = Path(model_path_value)
-    if not model_path.is_file():
-        raise RuntimeError(f"Файл голоса Piper не найден: {model_path}")
-    return PiperVoice.load(str(model_path))
-
-
-def _generate_piper_wav(text: str, voice_key: str) -> bytes:
-    model_path = PIPER_MODELS[voice_key]
-    output = io.BytesIO()
-    with _PIPER_LOCK:
-        with wave.open(output, "wb") as wav_file:
-            _load_piper_voice(model_path).synthesize_wav(text, wav_file)
-    audio = output.getvalue()
-    if len(audio) < 44:
-        raise RuntimeError("Piper вернул пустой WAV-файл.")
-    return audio
-
-
-@app.post("/v1/voice")
-async def voice(request: VoiceRequest):
-    text = request.text.strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Текст для озвучки пуст.")
-    if len(text) > 4500:
-        raise HTTPException(status_code=413, detail="Один запрос озвучки ограничен 4500 символами.")
-
-    try:
-        tts_started = time.perf_counter()
-        audio = await asyncio.to_thread(_generate_piper_wav, text, request.voice)
-        logger.info(
-            "Piper TTS completed in %.0f ms: %s bytes, voice=%s",
-            (time.perf_counter() - tts_started) * 1000,
-            len(audio),
-            request.voice,
-        )
-        return Response(
-            content=audio,
-            media_type="audio/wav",
-            headers={"Cache-Control": "no-store", "X-FLAMER-TTS": "piper"},
-        )
-    except asyncio.CancelledError:
-        raise
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception("TTS generation failed")
-        detail = f"TTS не сработал: {type(exc).__name__}"
-        reason = str(exc).strip()
-        if reason:
-            detail += ": " + reason[:180]
-        raise HTTPException(status_code=502, detail=detail)
