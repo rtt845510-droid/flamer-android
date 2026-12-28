@@ -9,6 +9,7 @@ import base64
 import binascii
 import os
 import re
+import time
 from typing import Literal
 
 from piper import PiperVoice
@@ -59,6 +60,7 @@ SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компань
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     image_data: str | None = Field(default=None, max_length=10_000_000)
+    voice_mode: bool = False
 
 
 class ChatResponse(BaseModel):
@@ -73,6 +75,24 @@ class VoiceRequest(BaseModel):
 
 
 app = FastAPI(title=APP_NAME, version="0.3.0")
+_HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0))
+
+
+@app.on_event("startup")
+async def warm_voice_model():
+    # Warm the default voice once per process so the first user request
+    # does not pay the ONNX model-loading cost.
+    try:
+        started = time.perf_counter()
+        await asyncio.to_thread(_load_piper_voice, PIPER_MODELS["female"])
+        logger.info("Piper warmup completed in %.0f ms", (time.perf_counter() - started) * 1000)
+    except Exception:
+        logger.exception("Piper warmup failed; model will load on first request")
+
+
+@app.on_event("shutdown")
+async def close_http_client():
+    await _HTTP_CLIENT.aclose()
 
 
 @app.get("/health")
@@ -117,28 +137,38 @@ async def chat(request: ChatRequest):
         ]
         selected_model = VISION_MODEL
 
+    system_prompt = SYSTEM_PROMPT
+    max_tokens = 2048
+    if request.voice_mode and not request.image_data:
+        system_prompt += (
+            "\\n\\nГОЛОСОВОЙ РЕЖИМ: отвечай естественно, как в живом разговоре. "
+            "Начинай сразу с сути. Обычно 1–3 коротких предложения, максимум 350 символов. "
+            "Не используй Markdown, списки и длинные вступления. Не обрывай важный смысл."
+        )
+        max_tokens = 384
+
     payload = {
         "model": selected_model,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": message_content},
         ],
         "stream": False,
-        "max_completion_tokens": 2048,
+        "max_completion_tokens": max_tokens,
     }
 
+    chat_started = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
-            response = await client.post(
-                GROQ_URL,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-            response.raise_for_status()
-            data = response.json()
+        response = await _HTTP_CLIENT.post(
+            GROQ_URL,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
+        response.raise_for_status()
+        data = response.json()
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="Groq не ответил вовремя. Попробуй ещё раз.")
     except httpx.HTTPStatusError as exc:
@@ -163,6 +193,12 @@ async def chat(request: ChatRequest):
     if not isinstance(reply, str) or not reply.strip():
         raise HTTPException(status_code=502, detail="Groq вернул пустой ответ.")
 
+    logger.info(
+        "Chat completed in %.0f ms (voice_mode=%s, model=%s)",
+        (time.perf_counter() - chat_started) * 1000,
+        request.voice_mode,
+        selected_model,
+    )
     return ChatResponse(reply=reply.strip(), model=data.get("model", selected_model))
 
 
@@ -195,8 +231,14 @@ async def voice(request: VoiceRequest):
         raise HTTPException(status_code=413, detail="Один запрос озвучки ограничен 4500 символами.")
 
     try:
+        tts_started = time.perf_counter()
         audio = await asyncio.to_thread(_generate_piper_wav, text, request.voice)
-        logger.info("Piper TTS success: %s bytes, voice=%s, model=%s", len(audio), request.voice, PIPER_MODELS[request.voice])
+        logger.info(
+            "Piper TTS completed in %.0f ms: %s bytes, voice=%s",
+            (time.perf_counter() - tts_started) * 1000,
+            len(audio),
+            request.voice,
+        )
         return Response(
             content=audio,
             media_type="audio/wav",
