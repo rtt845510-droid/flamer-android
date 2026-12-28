@@ -9,7 +9,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.flamer.app"
+        applicationId = "com.flamer.app.v090"
         minSdk = 26
         targetSdk = 36
         versionCode = 10
