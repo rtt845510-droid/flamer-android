@@ -31,8 +31,6 @@ MODEL_CATALOG = [
      "description": "Основная модель FLAMER", "supports_images": True},
     {"id": "nvidia/nemotron-3.5-super-vl:free", "name": "Nemotron 3.5 Super VL",
      "provider": "openrouter", "description": "Бесплатная мультимодальная модель NVIDIA", "supports_images": True},
-    {"id": "nvidia/nemotron-3-nano-omni:free", "name": "Nemotron 3 Nano Omni",
-     "provider": "openrouter", "description": "Бесплатная модель для текста и изображений", "supports_images": True},
     {"id": "google/gemma-4-26b-a4b-it:free", "name": "Gemma 4 26B",
      "provider": "openrouter", "description": "Бесплатная мультимодальная модель Google", "supports_images": True},
     {"id": "google/gemma-4-31b-it:free", "name": "Gemma 4 31B",
