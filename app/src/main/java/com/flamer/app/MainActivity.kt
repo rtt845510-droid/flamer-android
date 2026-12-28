@@ -456,7 +456,7 @@ private fun ChatScreen(
         val messages = chat?.messages.orEmpty()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            val buddySize = 84.dp
+            val buddySize = 116.dp
             val maxX = (maxWidth - buddySize).value.coerceAtLeast(0f)
             val maxY = (maxHeight - buddySize).value.coerceAtLeast(0f)
             val homeX = (maxX - 8f).coerceAtLeast(0f)
@@ -1014,41 +1014,135 @@ private fun FlameBuddy(
     mood: String = if (thinking) "thinking" else "calm",
     mouthTalking: Boolean = false
 ) {
-    // The in-app companion uses the exact same vector artwork as the launcher icon.
-    // Only its position/scale breathes; silhouette, face and palette never morph.
-    val transition = rememberInfiniteTransition(label = "flamer_icon_idle")
+    val transition = rememberInfiniteTransition(label = "flamer_companion_motion")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * Math.PI).toFloat(),
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when {
-                    thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> 4200
-                    mood in setOf("excited", "happy", "love", "celebrate", "success") -> 2600
-                    else -> 5200
+                    thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> 3600
+                    mood in setOf("excited", "happy", "love", "celebrate", "success", "binky", "dance") -> 1700
+                    mood in setOf("rest", "sleepy", "tired") -> 6500
+                    mood in setOf("curious", "peek", "look", "surprised", "alert") -> 2300
+                    else -> 4300
                 },
                 easing = LinearEasing
             ),
             repeatMode = RepeatMode.Restart
         ),
-        label = "flamer_icon_breath"
+        label = "body_phase"
     )
-    val bob = kotlin.math.sin(phase).toFloat() * when {
-        thinking -> 1.4f
-        mood in setOf("excited", "happy", "celebrate", "success") -> 2.2f
-        else -> 0.9f
+    val wave = kotlin.math.sin(phase).toFloat()
+    val wave2 = kotlin.math.sin(phase * 1.65f + 0.7f).toFloat()
+    val leftPose by animateFloatAsState(
+        targetValue = when (mood) {
+            "wave", "greeting", "goodbye" -> -0.22f
+            "celebrate", "success", "excited", "happy", "welcome" -> -0.15f
+            "thinking", "thinking_hard", "curious", "idea" -> -0.04f
+            "sad", "apologize", "tired" -> 0.10f
+            else -> 0.02f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 115f),
+        label = "left_arm_pose"
+    )
+    val rightPose by animateFloatAsState(
+        targetValue = when (mood) {
+            "wave", "greeting", "goodbye" -> -0.32f
+            "celebrate", "success", "excited", "happy", "welcome", "dance" -> -0.16f
+            "thinking", "thinking_hard", "curious", "idea" -> 0.10f
+            "sad", "apologize", "tired" -> 0.12f
+            else -> 0.02f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 115f),
+        label = "right_arm_pose"
+    )
+    val bounce = when (mood) {
+        "binky", "celebrate", "celebration", "success" -> 5f
+        "bounce", "surprised", "excited", "happy", "laugh" -> 3.5f
+        "rest", "sleepy", "tired" -> 0.5f
+        else -> 1.5f
     }
-    val scale = 1f + kotlin.math.sin(phase * 0.5f).toFloat() * 0.012f
-    Image(
-        painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
-        contentDescription = "Огонёк FLAMER",
-        contentScale = ContentScale.Fit,
-        modifier = modifier.graphicsLayer {
-            translationY = bob
-            scaleX = scale
-            scaleY = scale
-        }
+    val bob = wave * bounce
+    val accentVisible = mood in setOf(
+        "happy", "excited", "love", "celebrate", "success", "binky",
+        "dance", "playful", "welcome", "greeting", "wave", "laugh"
     )
+    Box(modifier) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val shoulderY = h * 0.61f + bob
+            val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.25f, shoulderY)
+            val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.75f, shoulderY)
+            val leftHand = androidx.compose.ui.geometry.Offset(
+                w * (0.10f + leftPose + wave * 0.012f),
+                h * (0.66f + leftPose * 0.72f) + bob
+            )
+            val rightHand = androidx.compose.ui.geometry.Offset(
+                w * (0.90f - rightPose - wave2 * 0.012f),
+                h * (0.66f + rightPose * 0.72f) + bob
+            )
+            val armBrush = Brush.linearGradient(
+                listOf(Color(0xFFFFD49A), Color(0xFFF08A4B), Color(0xFFE45A32))
+            )
+            val armStroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = w * 0.075f,
+                cap = StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+            val leftArm = Path().apply {
+                moveTo(leftShoulder.x, leftShoulder.y)
+                cubicTo(w * 0.10f, h * 0.62f + bob, leftHand.x - w * 0.05f, leftHand.y + h * 0.10f, leftHand.x, leftHand.y)
+            }
+            val rightArm = Path().apply {
+                moveTo(rightShoulder.x, rightShoulder.y)
+                cubicTo(w * 0.90f, h * 0.62f + bob, rightHand.x + w * 0.05f, rightHand.y + h * 0.10f, rightHand.x, rightHand.y)
+            }
+            drawPath(leftArm, armBrush, style = armStroke)
+            drawPath(rightArm, armBrush, style = armStroke)
+            drawCircle(Color(0xFFFFD49A), w * 0.052f, leftHand)
+            drawCircle(Color(0xFFFFD49A), w * 0.052f, rightHand)
+            drawCircle(Color.White.copy(alpha = 0.42f), w * 0.016f, androidx.compose.ui.geometry.Offset(leftHand.x - w * 0.012f, leftHand.y - h * 0.012f))
+            drawCircle(Color.White.copy(alpha = 0.42f), w * 0.016f, androidx.compose.ui.geometry.Offset(rightHand.x - w * 0.012f, rightHand.y - h * 0.012f))
+
+            if (accentVisible) {
+                val sparkleAlpha = (0.55f + wave * 0.25f).coerceIn(0.2f, 0.9f)
+                val sparkleColor = Color(0xFFFFC078).copy(alpha = sparkleAlpha)
+                val points = listOf(
+                    androidx.compose.ui.geometry.Offset(w * 0.19f, h * 0.25f + wave * 3f),
+                    androidx.compose.ui.geometry.Offset(w * 0.81f, h * 0.31f - wave2 * 3f),
+                    androidx.compose.ui.geometry.Offset(w * 0.84f, h * 0.13f + wave2 * 2f)
+                )
+                points.forEachIndexed { index, point ->
+                    val radius = if (index == 1) w * 0.018f else w * 0.013f
+                    drawLine(sparkleColor, androidx.compose.ui.geometry.Offset(point.x - radius, point.y), androidx.compose.ui.geometry.Offset(point.x + radius, point.y), strokeWidth = w * 0.012f, cap = StrokeCap.Round)
+                    drawLine(sparkleColor, androidx.compose.ui.geometry.Offset(point.x, point.y - radius), androidx.compose.ui.geometry.Offset(point.x, point.y + radius), strokeWidth = w * 0.012f, cap = StrokeCap.Round)
+                }
+            }
+            if (thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching")) {
+                val dotAlpha = (0.45f + wave * 0.35f).coerceIn(0.15f, 0.85f)
+                listOf(0.0f, 0.07f, 0.14f).forEachIndexed { index, dx ->
+                    drawCircle(Color(0xFFFFC078).copy(alpha = dotAlpha), w * (0.018f - index * 0.003f), androidx.compose.ui.geometry.Offset(w * (0.72f + dx), h * (0.12f - index * 0.045f)))
+                }
+            }
+        }
+        Image(
+            painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
+            contentDescription = "Огонёк FLAMER",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .fillMaxHeight(0.86f)
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    translationY = bob
+                    val pulse = 1f + wave * if (thinking) 0.006f else 0.012f
+                    scaleX = pulse
+                    scaleY = pulse
+                }
+        )
+    }
 }
 
 private val EXPLAINABLE_TERMS = listOf(
