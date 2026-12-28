@@ -292,16 +292,7 @@ private fun ChatScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var typingTarget by remember { mutableStateOf<String?>(null) }
     var typingText by remember { mutableStateOf("") }
-    var buddyGesture by remember { mutableStateOf("idle") }
-    var buddyHint by remember { mutableStateOf<String?>(null) }
-    var buddyX by remember { mutableFloatStateOf(-1f) }
-    var buddyY by remember { mutableFloatStateOf(-1f) }
-    var draggingBuddy by remember { mutableStateOf(false) }
     var expandedTerm by remember { mutableStateOf(false) }
-    var movingToCorner by remember { mutableStateOf(false) }
-    var roamSteps by remember { mutableIntStateOf(0) }
-    var lastBuddyTapAt by remember { mutableLongStateOf(0L) }
-    val buddyReactionScope = rememberCoroutineScope()
     val smartTerm = remember(lastAssistant) { findExplainableTerm(lastAssistant.orEmpty()) }
     val termHintVisible = smartTerm != null && !sending && typingTarget == null
 
@@ -330,35 +321,6 @@ private fun ChatScreen(
     }
 
     val isTypingReply = typingTarget != null && typingTarget == lastAssistant && !sending
-    // Flamer stays at his lower-right home while thinking and replying.
-    val isDocked = sending || isTypingReply
-
-    LaunchedEffect(sending, isTypingReply, lastAssistant) {
-        if (sending) {
-            movingToCorner = true
-            buddyHint = "Уже бегу…"
-            buddyGesture = "curious"
-            kotlinx.coroutines.delay(850L)
-            if (sending) buddyGesture = "thinking"
-            kotlinx.coroutines.delay(1050L)
-            if (sending) buddyGesture = "thinking_hard"
-            kotlinx.coroutines.delay(1200L)
-            if (sending) buddyGesture = "searching"
-        } else {
-            movingToCorner = false
-            buddyHint = null
-            buddyGesture = if (isTypingReply) "talking"
-                else lastAssistant?.let { gestureForText(it) } ?: "idle"
-        }
-    }
-
-    LaunchedEffect(buddyHint) {
-        if (buddyHint != null) {
-            kotlinx.coroutines.delay(4200)
-            buddyHint = null
-            buddyGesture = lastAssistant?.let { gestureForText(it) } ?: "idle"
-        }
-    }
 
     Column(modifier.fillMaxSize().imePadding()) {
         Row(
@@ -385,142 +347,7 @@ private fun ChatScreen(
 
         val messages = chat?.messages.orEmpty()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val maxX = (maxWidth - 86.dp).value.coerceAtLeast(0f)
-            val maxY = (maxHeight - 86.dp).value.coerceAtLeast(0f)
-            val density = androidx.compose.ui.platform.LocalDensity.current
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            val hasMessages by rememberUpdatedState(messages.isNotEmpty())
-            val hasBuddyHint by rememberUpdatedState(buddyHint != null)
-
-            // The lower-right corner is Flamer's home base. He can roam freely,
-            // but periodically returns here instead of choosing a new random position forever.
-            val homeX = (maxX - 8f).coerceAtLeast(8f)
-            val homeY = (maxY - 8f).coerceAtLeast(8f)
-
-            LaunchedEffect(maxX, maxY) {
-                buddyX = homeX
-                buddyY = homeY
-                roamSteps = 0
-            }
-
-            LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY) {
-                if (isDocked) {
-                    buddyX = homeX
-                    buddyY = homeY
-                } else if (!draggingBuddy && !termHintVisible) {
-                    while (true) {
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(2800L, 4200L))
-                        if (!isDocked && !termHintVisible && !draggingBuddy) {
-                            // Most of the time Flamer chooses calm, small gestures.
-                            // Energetic moves remain, but happen less often so he feels settled.
-                            // Every now and then he pauses his own wandering to check in,
-                            // as if noticing the person on the other side of the screen.
-                            val glanceAtUser = kotlin.random.Random.nextFloat() < 0.16f
-                            val action = if (glanceAtUser) {
-                                "look"
-                            } else if (kotlin.random.Random.nextFloat() < 0.82f) {
-                                listOf(
-                                    "sniff", "explore", "groom", "rest", "curious",
-                                    "peek", "stretch", "yawn", "tilt", "shy", "calm"
-                                ).random()
-                            } else {
-                                listOf(
-                                    "alert", "binky", "wiggle", "bounce", "dance",
-                                    "playful", "happy", "surprised", "laugh", "wink"
-                                ).random()
-                            }
-                            buddyGesture = action
-
-                            // Keep a recognizable home in the lower-right corner.
-                            // Usually he explores somewhere new; after a few adventures,
-                            // or occasionally at random, he heads back home to rest.
-                            val returnHome = roamSteps >= 2 ||
-                                kotlin.random.Random.nextFloat() < 0.30f
-
-                            if (returnHome) {
-                                buddyX = homeX
-                                buddyY = homeY
-                                roamSteps = 0
-                                // At home he visibly settles instead of instantly choosing
-                                // another destination: a small rest, sleepy blink or yawn.
-                                buddyGesture = listOf("rest", "rest", "sleepy", "yawn").random()
-                            } else {
-                                val safeX = (maxX - 88f).coerceAtLeast(8f)
-                                val safeY = (maxY - 88f).coerceAtLeast(8f)
-                                buddyX = 8f + kotlin.random.Random.nextFloat() * (safeX - 8f).coerceAtLeast(0f)
-                                buddyY = 8f + kotlin.random.Random.nextFloat() * (safeY - 8f).coerceAtLeast(0f)
-                                roamSteps++
-                            }
-
-                            val actionDuration = when (action) {
-                                "binky", "bounce" -> 1450L
-                                "explore" -> 2200L
-                                "sniff" -> 1900L
-                                "groom" -> 2200L
-                                "rest" -> 3000L
-                                "alert" -> 1550L
-                                "peek" -> 1450L
-                                "wiggle" -> 1250L
-                                "stretch" -> 2300L
-                                "dance" -> 2400L
-                                "yawn" -> 2100L
-                                "tilt", "look" -> 1600L
-                                "playful" -> 1900L
-                                "shy" -> 1900L
-                                "happy" -> 1700L
-                                "surprised" -> 1250L
-                                "laugh" -> 1700L
-                                "wink" -> 1250L
-                                "look" -> 2300L
-                                else -> 1800L
-                            }
-
-                            if (hasMessages && !hasBuddyHint && glanceAtUser &&
-                                kotlin.random.Random.nextFloat() < 0.34f) {
-                                buddyHint = listOf(
-                                    "Эй, я тут. Как ты? 👀",
-                                    "На секунду отвлёкся, проверяю, всё ли хорошо.",
-                                    "Просто хотел на тебя взглянуть 🔥"
-                                ).random()
-                            } else if (hasMessages && !hasBuddyHint &&
-                                kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.22f else 0.06f) {
-                                buddyHint = listOf(
-                                    "О, что это у нас? 👀",
-                                    "Погоди… хочу кое-что проверить.",
-                                    "Кажется, я заметил интересную штуку!",
-                                    "Хм. Любопытно получается.",
-                                    "Так-так, дай-ка посмотрю поближе.",
-                                    "У меня тут появилась мысль!",
-                                    "Ой, кажется, я кое-что понял!",
-                                    "А если посмотреть с другой стороны?",
-                                    "Мне надо это исследовать!",
-                                    "Ха! Вот это интересно!"
-                                ).random()
-                            }
-                            kotlinx.coroutines.delay(actionDuration)
-                            if (!isDocked && !termHintVisible && !draggingBuddy) {
-                                buddyGesture = if (kotlin.random.Random.nextFloat() < 0.10f) "sleepy" else "calm"
-                            }
-                        }
-                    }
-                }
-            }
-
-            // A damped spring makes movement feel like a smooth glide rather than a quick hop.
-            val travelSpring = spring<Float>(
-                dampingRatio = 1.0f,
-                stiffness = 48f
-            )
-            val animatedX by animateFloatAsState(
-                targetValue = buddyX.coerceIn(0f, maxX),
-                animationSpec = if (draggingBuddy) snap() else travelSpring,
-                label = "flamer_roam_x"
-            )
-            val animatedY by animateFloatAsState(
-                targetValue = buddyY.coerceIn(0f, maxY),
-                animationSpec = if (draggingBuddy) snap() else travelSpring,
-                label = "flamer_roam_y"
-            )
 
             if (messages.isEmpty()) {
                 Box(
@@ -659,38 +486,7 @@ private fun ChatScreen(
                 }
             }
 
-            if (buddyHint != null) {
-                val bubbleX = (animatedX - 138f).coerceAtLeast(4f)
-                val bubbleY = (animatedY - 78f).coerceAtLeast(4f)
-                Box(
-                    modifier = Modifier
-                        .offset(x = bubbleX.dp, y = bubbleY.dp)
-                        .widthIn(max = 224.dp)
-                        .zIndex(6f)
-                ) {
-                    Surface(
-                        color = Color(0xFF292B32),
-                        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp),
-                        shadowElevation = 8.dp
-                    ) {
-                        Text(
-                            buddyHint!!,
-                            color = White,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
-                        )
-                    }
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = (-9).dp, y = 4.dp)
-                            .size(11.dp)
-                            .graphicsLayer { rotationZ = 45f }
-                            .background(Color(0xFF292B32))
-                    )
-                }
-            }
+
         }
 
         if (imageUri != null) {
@@ -1244,7 +1040,7 @@ private fun HistoryScreen(
         OutlinedTextField(value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Поиск по истории", color = Muted) }, singleLine = true, shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Orange, unfocusedBorderColor = Border, focusedTextColor = White, unfocusedTextColor = White, cursorColor = Orange))
-        if (chats.isEmpty()) {
+        if (filtered.isEmpty() && query.isBlank()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     FlameBuddy(false, Modifier.size(62.dp), "calm", false)
