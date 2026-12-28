@@ -255,6 +255,7 @@ private fun ChatScreen(
     var draggingBuddy by remember { mutableStateOf(false) }
     var expandedTerm by remember { mutableStateOf(false) }
     var movingToCorner by remember { mutableStateOf(false) }
+    var roamSteps by remember { mutableIntStateOf(0) }
     val smartTerm = remember(lastAssistant) { findExplainableTerm(lastAssistant.orEmpty()) }
     val termHintVisible = smartTerm != null && !sending && typingTarget == null
 
@@ -332,15 +333,21 @@ private fun ChatScreen(
             val density = androidx.compose.ui.platform.LocalDensity.current
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
+            // The lower-right corner is Flamer's home base. He can roam freely,
+            // but periodically returns here instead of choosing a new random position forever.
+            val homeX = (maxX - 8f).coerceAtLeast(8f)
+            val homeY = (maxY - 8f).coerceAtLeast(8f)
+
             LaunchedEffect(maxX, maxY) {
-                // Start near the center; the whole chat viewport is the pet's territory.
-                buddyX = (maxX * 0.48f).coerceIn(8f, maxX)
-                buddyY = (maxY * 0.52f).coerceIn(8f, maxY)
+                buddyX = homeX
+                buddyY = homeY
+                roamSteps = 0
             }
 
             LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY, messages.size) {
                 if (isDocked) {
-                    // During a reply he moves to a visible, central listening/thinking spot.
+                    // He can leave home to get your attention while thinking, then
+                    // the roaming cycle will bring him back to his familiar corner.
                     buddyX = (maxX * 0.50f).coerceIn(8f, maxX)
                     buddyY = (maxY * 0.20f).coerceIn(8f, maxY)
                 } else if (!draggingBuddy && !termHintVisible) {
@@ -355,11 +362,24 @@ private fun ChatScreen(
                             ).random()
                             buddyGesture = action
 
-                            // Roam across the entire available viewport, with safe edge padding.
-                            val safeX = (maxX - 88f).coerceAtLeast(8f)
-                            val safeY = (maxY - 88f).coerceAtLeast(8f)
-                            buddyX = 8f + kotlin.random.Random.nextFloat() * (safeX - 8f).coerceAtLeast(0f)
-                            buddyY = 8f + kotlin.random.Random.nextFloat() * (safeY - 8f).coerceAtLeast(0f)
+                            // Keep a recognizable home in the lower-right corner.
+                            // Usually he explores somewhere new; after a few adventures,
+                            // or occasionally at random, he heads back home to rest.
+                            val returnHome = roamSteps >= 2 ||
+                                kotlin.random.Random.nextFloat() < 0.30f
+
+                            if (returnHome) {
+                                buddyX = homeX
+                                buddyY = homeY
+                                roamSteps = 0
+                                buddyGesture = if (action in listOf("rest", "sleepy", "yawn")) action else "calm"
+                            } else {
+                                val safeX = (maxX - 88f).coerceAtLeast(8f)
+                                val safeY = (maxY - 88f).coerceAtLeast(8f)
+                                buddyX = 8f + kotlin.random.Random.nextFloat() * (safeX - 8f).coerceAtLeast(0f)
+                                buddyY = 8f + kotlin.random.Random.nextFloat() * (safeY - 8f).coerceAtLeast(0f)
+                                roamSteps++
+                            }
 
                             val actionDuration = when (action) {
                                 "binky", "bounce" -> 1450L
