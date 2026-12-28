@@ -187,6 +187,24 @@ private fun FlamerApp(context: Context) {
                             }
                         }
                     }
+                },
+                { retryText ->
+                    if (!sending) {
+                        val id = active?.id ?: ""
+                        if (id.isNotBlank()) {
+                            sending = true
+                            scope.launch {
+                                try {
+                                    val answer = sendToFlamerCore(retryText, context, null)
+                                    val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
+                                    saveMessages(id, current + Msg(answer, false))
+                                } catch (e: Exception) {
+                                    val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
+                                    saveMessages(id, current + Msg("Не удалось получить ответ: " + (e.message ?: "проверь подключение"), false))
+                                } finally { sending = false }
+                            }
+                        }
+                    }
                 }
             )
             1 -> HistoryScreen(Modifier.padding(padding), chats, { activeId = it; tab = 0 }, { deleting = it }, { createChat() })
@@ -215,7 +233,7 @@ private fun FlamerApp(context: Context) {
 private fun ChatScreen(
     modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
     sending: Boolean, imageAttached: Boolean, onPickImage: () -> Unit, onClearImage: () -> Unit,
-    onNew: () -> Unit, onSend: () -> Unit
+    onNew: () -> Unit, onSend: () -> Unit, onRetry: (String) -> Unit
 ) {
     val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
     var typingTarget by remember { mutableStateOf<String?>(null) }
@@ -258,7 +276,8 @@ private fun ChatScreen(
     }
 
     val isTypingReply = typingTarget != null && typingTarget == lastAssistant && !sending
-    val isDocked = sending || isTypingReply
+    // Flamer stays at his lower-right home while thinking and replying.
+    val isDocked = false
 
     LaunchedEffect(sending, isTypingReply, lastAssistant) {
         if (sending) {
@@ -330,10 +349,8 @@ private fun ChatScreen(
 
             LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY) {
                 if (isDocked) {
-                    // He can leave home to get your attention while thinking, then
-                    // the roaming cycle will bring him back to his familiar corner.
-                    buddyX = (maxX * 0.50f).coerceIn(8f, maxX)
-                    buddyY = (maxY * 0.20f).coerceIn(8f, maxY)
+                    buddyX = homeX
+                    buddyY = homeY
                 } else if (!draggingBuddy && !termHintVisible) {
                     while (true) {
                         kotlinx.coroutines.delay(kotlin.random.Random.nextLong(2800L, 4200L))
@@ -482,7 +499,25 @@ private fun ChatScreen(
                     contentPadding = PaddingValues(top = if (isDocked || termHintVisible) 142.dp else 12.dp, bottom = 22.dp)
                 ) {
                     itemsIndexed(messages) { index, msg ->
-                        if (msg.user) {
+                        if (!msg.user && msg.text.startsWith("Не удалось получить ответ:")) {
+                            val retryText = messages.take(index).lastOrNull { it.user }?.text.orEmpty()
+                            Surface(
+                                color = Color(0xFF2A211E),
+                                shape = RoundedCornerShape(15.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8C503B)),
+                                modifier = Modifier.fillMaxWidth().padding(end = 20.dp)
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Не удалось подключиться", color = Color(0xFFFFB18F), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(msg.text.removePrefix("Не удалось получить ответ: ").take(260), color = Color(0xFFE7D8D1), fontSize = 12.sp, lineHeight = 18.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = { if (retryText.isNotBlank()) onRetry(retryText) }, enabled = retryText.isNotBlank() && !sending) {
+                                            Text("Повторить", color = Orange)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (msg.user) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Surface(
                                     color = Color(0xFF292D34),
