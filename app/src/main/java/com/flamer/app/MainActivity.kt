@@ -291,6 +291,8 @@ private fun ChatScreen(
             val maxY = (maxHeight - 86.dp).value.coerceAtLeast(0f)
             val density = androidx.compose.ui.platform.LocalDensity.current
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val hasMessages by rememberUpdatedState(messages.isNotEmpty())
+            val hasBuddyHint by rememberUpdatedState(buddyHint != null)
 
             // The lower-right corner is Flamer's home base. He can roam freely,
             // but periodically returns here instead of choosing a new random position forever.
@@ -369,7 +371,7 @@ private fun ChatScreen(
                                 else -> 1800L
                             }
 
-                            if (messages.isNotEmpty() && buddyHint == null &&
+                            if (hasMessages && !hasBuddyHint &&
                                 kotlin.random.Random.nextFloat() < if (action in listOf("curious", "alert", "playful", "happy", "surprised")) 0.22f else 0.06f) {
                                 buddyHint = listOf(
                                     "О, что это у нас? 👀",
@@ -532,7 +534,12 @@ private fun ChatScreen(
                     .zIndex(5f)
                     .pointerInput(maxX, maxY) {
                         detectDragGestures(
-                            onDragStart = { draggingBuddy = true },
+                            onDragStart = {
+                                // Grab at the currently rendered position, even mid-glide.
+                                buddyX = animatedX
+                                buddyY = animatedY
+                                draggingBuddy = true
+                            },
                             onDragEnd = {
                                 draggingBuddy = false
                                 buddyX = buddyX.coerceIn(8f, maxX)
