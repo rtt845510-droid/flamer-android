@@ -781,12 +781,55 @@ private fun FlameBuddy(
             }, easing = LinearEasing
         )), label = "body_motion"
     )
+    // Natural blink rhythm: relaxed pauses with an occasional soft double-blink.
     val blink by transition.animateFloat(
         1f, 0.08f,
         infiniteRepeatable(
-            animation = keyframes { durationMillis = 4200; 1f at 0; 1f at 3850; 0.08f at 3920; 1f at 4000 },
+            animation = keyframes {
+                durationMillis = 5600
+                1f at 0
+                1f at 4680
+                0.08f at 4760
+                1f at 4850
+                1f at 5010
+                0.08f at 5090
+                1f at 5200
+            },
             repeatMode = RepeatMode.Restart
         ), label = "blink"
+    )
+    // Tiny eye movements make Flamer feel attentive without making the face jitter.
+    val gazeX by transition.animateFloat(
+        0f, 0f,
+        infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 7200
+                0f at 0
+                0.018f at 1500
+                0.018f at 2500
+                -0.014f at 3900
+                -0.014f at 4850
+                0.006f at 6100
+                0f at 7200
+            },
+            repeatMode = RepeatMode.Restart
+        ), label = "eye_gaze_x"
+    )
+    val gazeY by transition.animateFloat(
+        0f, 0f,
+        infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 7200
+                0f at 0
+                -0.008f at 1500
+                0.004f at 2500
+                0.010f at 3900
+                0f at 4850
+                -0.004f at 6100
+                0f at 7200
+            },
+            repeatMode = RepeatMode.Restart
+        ), label = "eye_gaze_y"
     )
     val mouthPulse by transition.animateFloat(
         0.12f, 1f,
@@ -894,12 +937,16 @@ private fun FlameBuddy(
             "shy" -> h * 0.012f
             else -> 0f
         }
-        val leftEye = androidx.compose.ui.geometry.Offset(w * 0.385f, eyeY + eyeOffset)
-        val rightEye = androidx.compose.ui.geometry.Offset(w * 0.615f, eyeY + eyeOffset)
+        val leftEye = androidx.compose.ui.geometry.Offset(w * (0.385f + gazeX), eyeY + eyeOffset + h * gazeY)
+        val rightEye = androidx.compose.ui.geometry.Offset(w * (0.615f + gazeX), eyeY + eyeOffset + h * gazeY)
         val leftEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "shy")) 0.92f else 1f
         val rightEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "wink", "look")) 1.12f else 1f
         drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - leftEyeW / 2f, leftEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(leftEyeW, eyeH))
         drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - rightEyeW / 2f, rightEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(rightEyeW, eyeH))
+        // Warm inner reflections give the eyes depth while preserving the original face design.
+        val irisGlow = Color(0xFFFFB36B).copy(alpha = 0.34f * blink)
+        drawOval(irisGlow, androidx.compose.ui.geometry.Offset(leftEye.x - leftEyeW * 0.19f, leftEye.y + eyeH * 0.10f), androidx.compose.ui.geometry.Size(leftEyeW * 0.38f, eyeH * 0.30f))
+        drawOval(irisGlow, androidx.compose.ui.geometry.Offset(rightEye.x - rightEyeW * 0.19f, rightEye.y + eyeH * 0.10f), androidx.compose.ui.geometry.Size(rightEyeW * 0.38f, eyeH * 0.30f))
 
         // Tiny eyebrows make the same flame face read as curious, surprised, worried or focused.
         val browColor = Color(0xFF71352A)
@@ -971,8 +1018,10 @@ private fun FlameBuddy(
             drawPath(smile, eyeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.032f, cap = StrokeCap.Round))
         }
         if (blink > 0.5f) {
-            drawCircle(Color.White.copy(alpha = 0.85f), w * 0.018f, androidx.compose.ui.geometry.Offset(leftEye.x - w * 0.018f, leftEye.y - h * 0.02f))
-            drawCircle(Color.White.copy(alpha = 0.85f), w * 0.018f, androidx.compose.ui.geometry.Offset(rightEye.x - w * 0.018f, rightEye.y - h * 0.02f))
+            drawCircle(Color.White.copy(alpha = 0.92f), w * 0.020f, androidx.compose.ui.geometry.Offset(leftEye.x - w * 0.018f, leftEye.y - h * 0.020f))
+            drawCircle(Color.White.copy(alpha = 0.92f), w * 0.020f, androidx.compose.ui.geometry.Offset(rightEye.x - w * 0.018f, rightEye.y - h * 0.020f))
+            drawCircle(Color.White.copy(alpha = 0.62f), w * 0.008f, androidx.compose.ui.geometry.Offset(leftEye.x + w * 0.018f, leftEye.y + h * 0.018f))
+            drawCircle(Color.White.copy(alpha = 0.62f), w * 0.008f, androidx.compose.ui.geometry.Offset(rightEye.x + w * 0.018f, rightEye.y + h * 0.018f))
         }
     }
 }
