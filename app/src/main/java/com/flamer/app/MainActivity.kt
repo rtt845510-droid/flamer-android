@@ -456,7 +456,7 @@ private fun ChatScreen(
         val messages = chat?.messages.orEmpty()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            val buddySize = 84.dp
+            val buddySize = 116.dp
             val maxX = (maxWidth - buddySize).value.coerceAtLeast(0f)
             val maxY = (maxHeight - buddySize).value.coerceAtLeast(0f)
             val homeX = (maxX - 8f).coerceAtLeast(0f)
@@ -568,17 +568,21 @@ private fun ChatScreen(
                                         Modifier.widthIn(max = 300.dp).padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        (msg.imagePaths.ifEmpty { msg.imagePath?.let { listOf(it) }.orEmpty() }).forEach { path ->
-                                            val imageBitmap = remember(path) {
-                                                try { BitmapFactory.decodeFile(path)?.asImageBitmap() } catch (_: Exception) { null }
+                                        val photoPaths = msg.imagePaths.ifEmpty { msg.imagePath?.let { listOf(it) }.orEmpty() }.take(3)
+                                        when (photoPaths.size) {
+                                            1 -> MessagePhotoTile(photoPaths[0], Modifier.fillMaxWidth().heightIn(max = 260.dp))
+                                            2 -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                photoPaths.forEach { path ->
+                                                    MessagePhotoTile(path, Modifier.weight(1f).aspectRatio(1f))
+                                                }
                                             }
-                                            if (imageBitmap != null) {
-                                                Image(
-                                                    bitmap = imageBitmap,
-                                                    contentDescription = "Прикреплённое фото",
-                                                    contentScale = ContentScale.Fit,
-                                                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(13.dp))
-                                                )
+                                            3 -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    photoPaths.take(2).forEach { path ->
+                                                        MessagePhotoTile(path, Modifier.weight(1f).aspectRatio(1.05f))
+                                                    }
+                                                }
+                                                MessagePhotoTile(photoPaths[2], Modifier.fillMaxWidth().aspectRatio(2.15f))
                                             }
                                         }
                                         if (msg.text.isNotBlank()) {
@@ -617,6 +621,13 @@ private fun ChatScreen(
                                             }
                                         }
                                     }
+                                    Text(
+                                        "ИИ может ошибаться. Проверяй важную информацию.",
+                                        color = Muted.copy(alpha = 0.78f),
+                                        fontSize = 9.sp,
+                                        lineHeight = 13.sp,
+                                        modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                                    )
                                 }
                             }
                         }
@@ -779,8 +790,32 @@ private fun ChatScreen(
                 }
             )
             Box {
+                val arrowRotation by animateFloatAsState(
+                    targetValue = if (reasoningMenuOpen) 180f else 0f,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    label = "reasoning_arrow_rotation"
+                )
+                val arrowPulse = rememberInfiniteTransition(label = "reasoning_arrow_pulse")
+                val arrowScale by arrowPulse.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 1.12f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(850, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "reasoning_arrow_scale"
+                )
                 IconButton(onClick = { reasoningMenuOpen = true }, enabled = !sending, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.KeyboardArrowDown, "Выбрать мышление", tint = Orange, modifier = Modifier.size(25.dp))
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        "Выбрать мышление",
+                        tint = Orange,
+                        modifier = Modifier.size(25.dp).graphicsLayer {
+                            rotationZ = arrowRotation
+                            scaleX = if (reasoningMenuOpen) 1f else arrowScale
+                            scaleY = if (reasoningMenuOpen) 1f else arrowScale
+                        }
+                    )
                 }
                 DropdownMenu(
                     expanded = reasoningMenuOpen,
@@ -810,12 +845,20 @@ private fun ChatScreen(
                 modifier = Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF353A42))
             ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White, modifier = Modifier.size(19.dp)) }
         }
-        Text(
-            "ИИ может ошибаться. Проверяй важную информацию.",
-            color = Muted.copy(alpha = 0.78f),
-            fontSize = 9.sp,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+    }
+}
+
+@Composable
+private fun MessagePhotoTile(path: String, modifier: Modifier = Modifier) {
+    val imageBitmap = remember(path) {
+        try { BitmapFactory.decodeFile(path)?.asImageBitmap() } catch (_: Exception) { null }
+    }
+    if (imageBitmap != null) {
+        Image(
+            bitmap = imageBitmap,
+            contentDescription = "Прикреплённое фото",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(RoundedCornerShape(11.dp))
         )
     }
 }
@@ -971,279 +1014,134 @@ private fun FlameBuddy(
     mood: String = if (thinking) "thinking" else "calm",
     mouthTalking: Boolean = false
 ) {
-    val transition = rememberInfiniteTransition(label = "flamer_alive")
+    val transition = rememberInfiniteTransition(label = "flamer_companion_motion")
     val phase by transition.animateFloat(
-        0f, (2f * Math.PI).toFloat(),
-        infiniteRepeatable(tween(
-            durationMillis = when (mood) {
-                "excited", "happy", "love" -> 2400
-                "talking", "explaining", "teach", "presenting" -> 1700
-                "thinking", "thinking_hard", "curious", "idea" -> 4200
-                "listening" -> 3900
-                "binky" -> 1100
-                "groom", "sniff", "stretch", "yawn", "shy" -> 1800
-                "explore", "alert", "peek", "wiggle", "tilt", "look" -> 1850
-                "bounce", "surprised", "laugh" -> 1250
-                "dance", "playful", "happy" -> 1650
-                "wink" -> 2200
-                "rest" -> 6200
-                else -> 4600
-            }, easing = LinearEasing
-        )), label = "body_motion"
-    )
-    // Natural blink rhythm: relaxed pauses with an occasional soft double-blink.
-    val blink by transition.animateFloat(
-        1f, 0.08f,
-        infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 5600
-                1f at 0
-                1f at 4680
-                0.08f at 4760
-                1f at 4850
-                1f at 5010
-                0.08f at 5090
-                1f at 5200
-            },
+        initialValue = 0f,
+        targetValue = (2f * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = when {
+                    thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> 3600
+                    mood in setOf("excited", "happy", "love", "celebrate", "success", "binky", "dance") -> 1700
+                    mood in setOf("rest", "sleepy", "tired") -> 6500
+                    mood in setOf("curious", "peek", "look", "surprised", "alert") -> 2300
+                    else -> 4300
+                },
+                easing = LinearEasing
+            ),
             repeatMode = RepeatMode.Restart
-        ), label = "blink"
+        ),
+        label = "body_phase"
     )
-    // Tiny eye movements make Flamer feel attentive without making the face jitter.
-    val gazeX by transition.animateFloat(
-        0f, 0f,
-        infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 7200
-                0f at 0
-                0.018f at 1500
-                0.018f at 2500
-                -0.014f at 3900
-                -0.014f at 4850
-                0.006f at 6100
-                0f at 7200
-            },
-            repeatMode = RepeatMode.Restart
-        ), label = "eye_gaze_x"
+    val wave = kotlin.math.sin(phase).toFloat()
+    val wave2 = kotlin.math.sin(phase * 1.65f + 0.7f).toFloat()
+    val leftPose by animateFloatAsState(
+        targetValue = when (mood) {
+            "wave", "greeting", "goodbye" -> -0.22f
+            "celebrate", "success", "excited", "happy", "welcome" -> -0.15f
+            "thinking", "thinking_hard", "curious", "idea" -> -0.04f
+            "sad", "apologize", "tired" -> 0.10f
+            else -> 0.02f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 115f),
+        label = "left_arm_pose"
     )
-    val gazeY by transition.animateFloat(
-        0f, 0f,
-        infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 7200
-                0f at 0
-                -0.008f at 1500
-                0.004f at 2500
-                0.010f at 3900
-                0f at 4850
-                -0.004f at 6100
-                0f at 7200
-            },
-            repeatMode = RepeatMode.Restart
-        ), label = "eye_gaze_y"
+    val rightPose by animateFloatAsState(
+        targetValue = when (mood) {
+            "wave", "greeting", "goodbye" -> -0.32f
+            "celebrate", "success", "excited", "happy", "welcome", "dance" -> -0.16f
+            "thinking", "thinking_hard", "curious", "idea" -> 0.10f
+            "sad", "apologize", "tired" -> 0.12f
+            else -> 0.02f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 115f),
+        label = "right_arm_pose"
     )
-    val mouthPulse by transition.animateFloat(
-        0.12f, 1f,
-        infiniteRepeatable(tween(190, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "mouth"
+    val bounce = when (mood) {
+        "binky", "celebrate", "celebration", "success" -> 5f
+        "bounce", "surprised", "excited", "happy", "laugh" -> 3.5f
+        "rest", "sleepy", "tired" -> 0.5f
+        else -> 1.5f
+    }
+    val bob = wave * bounce
+    val accentVisible = mood in setOf(
+        "happy", "excited", "love", "celebrate", "success", "binky",
+        "dance", "playful", "welcome", "greeting", "wave", "laugh"
     )
-    val t = phase
-    val wave = kotlin.math.sin(t).toFloat()
-    val wave2 = kotlin.math.sin(t * 1.7f + 0.8f).toFloat()
-    val speaking = mouthTalking || mood in setOf("talking", "listening", "explaining", "teach", "presenting")
-    val mouthOpen = if (speaking) 0.045f + mouthPulse * 0.105f else if (mood in setOf("excited", "surprised", "celebrate", "success")) 0.10f else 0.035f
-    val pose = GESTURE_POSES[mood] ?: GESTURE_POSES["idle"]!!
-    val leftX by animateFloatAsState(pose.lx, animationSpec = spring(dampingRatio = 0.92f, stiffness = 95f), label = "left_hand_x")
-    val leftY by animateFloatAsState(pose.ly, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "left_hand_y")
-    val rightX by animateFloatAsState(pose.rx, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "right_hand_x")
-    val rightY by animateFloatAsState(pose.ry, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "right_hand_y")
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val bobAmount = when (mood) {
-            "binky", "celebrate", "celebration" -> 0.030f
-            "rest", "sleepy", "tired" -> 0.002f
-            "sniff", "groom", "alert", "peek", "look", "tilt" -> 0.004f
-            "wiggle", "dance", "playful" -> 0.019f
-            "bounce", "surprised" -> 0.032f
-            "stretch" -> 0.012f
-            "yawn", "shy" -> 0.003f
-            "excited", "happy", "laugh" -> 0.016f
-            else -> 0.008f
-        }
-        val bob = wave * h * bobAmount
-        val cx = w * 0.5f + wave2 * w * 0.006f
-        val bodyTop = h * 0.035f + bob
-        val eyeColor = Color(0xFF54271F)
-        val glowAlpha = when (mood) {
-            "thinking", "thinking_hard", "analyze", "searching" -> 0.25f
-            "talking", "listening", "explaining", "teach", "presenting" -> 0.30f
-            "excited", "happy", "laugh", "playful", "dance", "bounce", "celebrate", "success", "welcome", "love" -> 0.42f
-            else -> 0.20f
-        }
-        drawCircle(Color(0xFFFF7139).copy(alpha = glowAlpha), w * (0.48f + wave * 0.010f), androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
-        drawCircle(Color(0xFFFFB36B).copy(alpha = 0.10f), w * 0.34f, androidx.compose.ui.geometry.Offset(cx, h * 0.55f + bob))
-
-        // Arms are separate animated limbs, not static decorations.
-        val shoulderY = h * 0.62f + bob
-        val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.22f, shoulderY)
-        val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.78f, shoulderY)
-        val leftHand = androidx.compose.ui.geometry.Offset(w * (leftX + wave * if (mood in setOf("wave", "greeting", "celebrate", "goodbye")) 0.018f else 0.0008f), h * (leftY + bob / h))
-        val rightHand = androidx.compose.ui.geometry.Offset(w * (rightX + wave2 * if (mood in setOf("wave", "greeting", "goodbye")) 0.018f else 0.0008f), h * (rightY + bob / h))
-        val armBrush = Brush.linearGradient(listOf(Color(0xFFFFE0A6), Color(0xFFFF9A4D), Color(0xFFE6532D)))
-        val armStyle = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.072f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-        val leftArm = Path().apply {
-            moveTo(leftShoulder.x, leftShoulder.y)
-            cubicTo(w * (0.10f + wave * 0.025f), h * 0.68f + bob, leftHand.x - w * 0.04f, leftHand.y + h * 0.12f, leftHand.x, leftHand.y)
-        }
-        val rightArm = Path().apply {
-            moveTo(rightShoulder.x, rightShoulder.y)
-            cubicTo(w * (0.90f - wave * 0.025f), h * 0.68f + bob, rightHand.x + w * 0.04f, rightHand.y + h * 0.12f, rightHand.x, rightHand.y)
-        }
-        drawPath(leftArm, armBrush, style = armStyle)
-        drawPath(rightArm, armBrush, style = armStyle)
-        drawCircle(Color(0xFFFFD49A), w * 0.060f, leftHand)
-        drawCircle(Color(0xFFFFD49A), w * 0.060f, rightHand)
-        if (mood in setOf("presenting", "explaining", "welcome", "celebrate", "success", "warning", "stop", "greeting", "wave", "teach", "motivate")) {
-            for (i in -1..1) {
-                val dx = w * i * 0.025f
-                drawLine(Color(0xFFFFD49A), androidx.compose.ui.geometry.Offset(leftHand.x + dx, leftHand.y - h * 0.025f), androidx.compose.ui.geometry.Offset(leftHand.x + dx * 1.25f, leftHand.y - h * 0.085f), strokeWidth = w * 0.018f, cap = StrokeCap.Round)
-                drawLine(Color(0xFFFFD49A), androidx.compose.ui.geometry.Offset(rightHand.x + dx, rightHand.y - h * 0.025f), androidx.compose.ui.geometry.Offset(rightHand.x + dx * 1.25f, rightHand.y - h * 0.085f), strokeWidth = w * 0.018f, cap = StrokeCap.Round)
+    Box(modifier) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val shoulderY = h * 0.61f + bob
+            val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.25f, shoulderY)
+            val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.75f, shoulderY)
+            val leftHand = androidx.compose.ui.geometry.Offset(
+                w * (0.10f + leftPose + wave * 0.012f),
+                h * (0.66f + leftPose * 0.72f) + bob
+            )
+            val rightHand = androidx.compose.ui.geometry.Offset(
+                w * (0.90f - rightPose - wave2 * 0.012f),
+                h * (0.66f + rightPose * 0.72f) + bob
+            )
+            val armBrush = Brush.linearGradient(
+                listOf(Color(0xFFFFD49A), Color(0xFFF08A4B), Color(0xFFE45A32))
+            )
+            val armStroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = w * 0.075f,
+                cap = StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+            val leftArm = Path().apply {
+                moveTo(leftShoulder.x, leftShoulder.y)
+                cubicTo(w * 0.10f, h * 0.62f + bob, leftHand.x - w * 0.05f, leftHand.y + h * 0.10f, leftHand.x, leftHand.y)
             }
-        }
-        drawCircle(Color.White.copy(alpha = 0.30f), w * 0.023f, androidx.compose.ui.geometry.Offset(leftHand.x - w * 0.015f, leftHand.y - h * 0.015f))
-        drawCircle(Color.White.copy(alpha = 0.30f), w * 0.023f, androidx.compose.ui.geometry.Offset(rightHand.x - w * 0.015f, rightHand.y - h * 0.015f))
-
-        val body = Path().apply {
-            moveTo(cx, bodyTop)
-            cubicTo(w * 0.64f, h * 0.19f + bob, w * 0.91f, h * 0.30f + bob, w * 0.85f, h * 0.62f + bob)
-            cubicTo(w * 0.82f, h * 0.88f + bob, w * 0.65f, h * 0.97f + bob, cx, h * 0.96f + bob)
-            cubicTo(w * 0.28f, h * 0.98f + bob, w * 0.10f, h * 0.80f + bob, w * 0.15f, h * 0.55f + bob)
-            cubicTo(w * 0.18f, h * 0.36f + bob, w * 0.35f, h * 0.28f + bob, w * 0.39f, h * 0.15f + bob)
-            cubicTo(w * 0.44f, h * 0.24f + bob, w * 0.48f, h * 0.25f + bob, cx, bodyTop)
-            close()
-        }
-        drawPath(body, Brush.verticalGradient(listOf(Color(0xFFFFE8B8), Color(0xFFFFB45F), Color(0xFFFF7139), Color(0xFFC83D28))))
-        drawOval(Color(0xFFFFE0A6).copy(alpha = 0.42f), androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.48f + bob), androidx.compose.ui.geometry.Size(w * 0.42f, h * 0.38f))
-        if (mood == "love") {
-            val heart = Path().apply {
-                moveTo(w * 0.50f, h * 0.22f)
-                cubicTo(w * 0.43f, h * 0.14f, w * 0.34f, h * 0.20f, w * 0.39f, h * 0.28f)
-                cubicTo(w * 0.42f, h * 0.33f, w * 0.50f, h * 0.37f, w * 0.50f, h * 0.37f)
-                cubicTo(w * 0.50f, h * 0.37f, w * 0.59f, h * 0.33f, w * 0.62f, h * 0.28f)
-                cubicTo(w * 0.67f, h * 0.20f, w * 0.57f, h * 0.14f, w * 0.50f, h * 0.22f)
-                close()
+            val rightArm = Path().apply {
+                moveTo(rightShoulder.x, rightShoulder.y)
+                cubicTo(w * 0.90f, h * 0.62f + bob, rightHand.x + w * 0.05f, rightHand.y + h * 0.10f, rightHand.x, rightHand.y)
             }
-            drawPath(heart, Color(0xFFFF6F91).copy(alpha = 0.96f))
-        }
+            drawPath(leftArm, armBrush, style = armStroke)
+            drawPath(rightArm, armBrush, style = armStroke)
+            drawCircle(Color(0xFFFFD49A), w * 0.052f, leftHand)
+            drawCircle(Color(0xFFFFD49A), w * 0.052f, rightHand)
+            drawCircle(Color.White.copy(alpha = 0.42f), w * 0.016f, androidx.compose.ui.geometry.Offset(leftHand.x - w * 0.012f, leftHand.y - h * 0.012f))
+            drawCircle(Color.White.copy(alpha = 0.42f), w * 0.016f, androidx.compose.ui.geometry.Offset(rightHand.x - w * 0.012f, rightHand.y - h * 0.012f))
 
-        val eyeY = h * (if (mood in setOf("thinking", "thinking_hard", "analyze", "curious", "look", "tilt")) 0.525f else 0.55f) + bob
-        val eyeW = w * when (mood) {
-            "surprised", "alert", "bounce" -> 0.115f
-            "curious", "peek", "look", "shy" -> 0.112f
-            "happy", "excited", "laugh", "binky", "playful", "love" -> 0.108f
-            "sleepy", "rest", "tired" -> 0.095f
-            else -> 0.105f
-        }
-        val eyeMoodScale = when (mood) {
-            "surprised", "alert", "curious", "peek", "look", "bounce" -> 1.22f
-            "happy", "excited", "laugh", "binky", "playful", "dance", "love" -> 0.72f
-            "shy", "wink" -> 0.62f
-            "sleepy", "rest", "tired" -> 0.42f
-            else -> 1f
-        }
-        val eyeH = (h * 0.11f * blink * eyeMoodScale).coerceAtLeast(h * 0.012f)
-        val eyeOffset = when (mood) {
-            "happy", "excited", "celebrate", "success", "laugh", "binky", "love" -> h * 0.015f
-            "curious", "peek", "look", "tilt" -> -h * 0.006f
-            "shy" -> h * 0.012f
-            else -> 0f
-        }
-        val leftEye = androidx.compose.ui.geometry.Offset(w * (0.385f + gazeX), eyeY + eyeOffset + h * gazeY)
-        val rightEye = androidx.compose.ui.geometry.Offset(w * (0.615f + gazeX), eyeY + eyeOffset + h * gazeY)
-        val leftEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "shy")) 0.92f else 1f
-        val rightEyeW = eyeW * if (mood in setOf("curious", "peek", "confused", "wink", "look")) 1.12f else 1f
-        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(leftEye.x - leftEyeW / 2f, leftEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(leftEyeW, eyeH))
-        drawOval(eyeColor, androidx.compose.ui.geometry.Offset(rightEye.x - rightEyeW / 2f, rightEye.y - eyeH / 2f), androidx.compose.ui.geometry.Size(rightEyeW, eyeH))
-        // Warm inner reflections give the eyes depth while preserving the original face design.
-        val irisGlow = Color(0xFFFFB36B).copy(alpha = 0.34f * blink)
-        drawOval(irisGlow, androidx.compose.ui.geometry.Offset(leftEye.x - leftEyeW * 0.19f, leftEye.y + eyeH * 0.10f), androidx.compose.ui.geometry.Size(leftEyeW * 0.38f, eyeH * 0.30f))
-        drawOval(irisGlow, androidx.compose.ui.geometry.Offset(rightEye.x - rightEyeW * 0.19f, rightEye.y + eyeH * 0.10f), androidx.compose.ui.geometry.Size(rightEyeW * 0.38f, eyeH * 0.30f))
-
-        // Tiny eyebrows make the same flame face read as curious, surprised, worried or focused.
-        val browColor = Color(0xFF71352A)
-        val browY = eyeY - h * 0.095f
-        val leftBrow = Path().apply {
-            when (mood) {
-                "surprised", "alert", "peek", "bounce" -> {
-                    moveTo(w * 0.30f, browY + h * 0.012f)
-                    quadraticTo(w * 0.385f, browY - h * 0.055f, w * 0.47f, browY + h * 0.005f)
+            if (accentVisible) {
+                val sparkleAlpha = (0.55f + wave * 0.25f).coerceIn(0.2f, 0.9f)
+                val sparkleColor = Color(0xFFFFC078).copy(alpha = sparkleAlpha)
+                val points = listOf(
+                    androidx.compose.ui.geometry.Offset(w * 0.19f, h * 0.25f + wave * 3f),
+                    androidx.compose.ui.geometry.Offset(w * 0.81f, h * 0.31f - wave2 * 3f),
+                    androidx.compose.ui.geometry.Offset(w * 0.84f, h * 0.13f + wave2 * 2f)
+                )
+                points.forEachIndexed { index, point ->
+                    val radius = if (index == 1) w * 0.018f else w * 0.013f
+                    drawLine(sparkleColor, androidx.compose.ui.geometry.Offset(point.x - radius, point.y), androidx.compose.ui.geometry.Offset(point.x + radius, point.y), strokeWidth = w * 0.012f, cap = StrokeCap.Round)
+                    drawLine(sparkleColor, androidx.compose.ui.geometry.Offset(point.x, point.y - radius), androidx.compose.ui.geometry.Offset(point.x, point.y + radius), strokeWidth = w * 0.012f, cap = StrokeCap.Round)
                 }
-                "confused", "curious", "thinking", "thinking_hard", "idea", "look", "tilt" -> {
-                    moveTo(w * 0.30f, browY + h * 0.025f)
-                    quadraticTo(w * 0.39f, browY - h * 0.035f, w * 0.47f, browY + h * 0.012f)
-                }
-                "sad", "apologize", "tired" -> {
-                    moveTo(w * 0.30f, browY - h * 0.015f)
-                    quadraticTo(w * 0.39f, browY + h * 0.045f, w * 0.47f, browY + h * 0.025f)
-                }
-                else -> {
-                    moveTo(w * 0.31f, browY + h * 0.018f)
-                    quadraticTo(w * 0.39f, browY - h * 0.012f, w * 0.47f, browY + h * 0.018f)
+            }
+            if (thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching")) {
+                val dotAlpha = (0.45f + wave * 0.35f).coerceIn(0.15f, 0.85f)
+                listOf(0.0f, 0.07f, 0.14f).forEachIndexed { index, dx ->
+                    drawCircle(Color(0xFFFFC078).copy(alpha = dotAlpha), w * (0.018f - index * 0.003f), androidx.compose.ui.geometry.Offset(w * (0.72f + dx), h * (0.12f - index * 0.045f)))
                 }
             }
         }
-        val rightBrow = Path().apply {
-            when (mood) {
-                "curious", "peek", "confused", "thinking", "thinking_hard", "idea", "look", "tilt" -> {
-                    moveTo(w * 0.53f, browY - h * 0.025f)
-                    quadraticTo(w * 0.62f, browY - h * 0.075f, w * 0.70f, browY - h * 0.005f)
+        Image(
+            painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
+            contentDescription = "Огонёк FLAMER",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .fillMaxHeight(0.86f)
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    translationY = bob
+                    val pulse = 1f + wave * if (thinking) 0.006f else 0.012f
+                    scaleX = pulse
+                    scaleY = pulse
                 }
-                "surprised", "alert", "bounce" -> {
-                    moveTo(w * 0.53f, browY + h * 0.005f)
-                    quadraticTo(w * 0.615f, browY - h * 0.055f, w * 0.70f, browY + h * 0.012f)
-                }
-                "sad", "apologize", "tired" -> {
-                    moveTo(w * 0.53f, browY + h * 0.025f)
-                    quadraticTo(w * 0.62f, browY + h * 0.045f, w * 0.70f, browY - h * 0.015f)
-                }
-                else -> {
-                    moveTo(w * 0.53f, browY + h * 0.018f)
-                    quadraticTo(w * 0.61f, browY - h * 0.012f, w * 0.69f, browY + h * 0.018f)
-                }
-            }
-        }
-        val browStroke = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.022f, cap = StrokeCap.Round)
-        drawPath(leftBrow, browColor, style = browStroke)
-        drawPath(rightBrow, browColor, style = browStroke)
-
-        if (mood in setOf("happy", "excited", "curious", "peek", "binky", "laugh", "playful", "shy", "dance", "love")) {
-            drawCircle(Color(0xFFFF806B).copy(alpha = 0.24f), w * 0.045f, androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.66f + bob))
-            drawCircle(Color(0xFFFF806B).copy(alpha = 0.24f), w * 0.045f, androidx.compose.ui.geometry.Offset(w * 0.71f, h * 0.66f + bob))
-        }
-
-        val mouthY = h * 0.70f + bob
-        if (speaking || mood in setOf("excited", "surprised", "celebrate", "success", "laugh", "bounce", "happy", "playful")) {
-            drawOval(eyeColor, androidx.compose.ui.geometry.Offset(w * 0.455f, mouthY - h * mouthOpen * 0.35f), androidx.compose.ui.geometry.Size(w * 0.09f, h * mouthOpen))
-            drawOval(Color(0xFFFFA18A), androidx.compose.ui.geometry.Offset(w * 0.475f, mouthY + h * mouthOpen * 0.16f), androidx.compose.ui.geometry.Size(w * 0.05f, h * mouthOpen * 0.24f))
-        } else {
-            val smile = Path().apply {
-                moveTo(w * 0.43f, mouthY)
-                if (mood in setOf("sad", "apologize", "tired", "sleepy", "rest", "yawn")) {
-                    cubicTo(w * 0.47f, mouthY - h * 0.045f, w * 0.54f, mouthY - h * 0.045f, w * 0.58f, mouthY)
-                } else if (mood in setOf("confused", "unsure", "shy", "tilt")) {
-                    cubicTo(w * 0.47f, mouthY + h * 0.035f, w * 0.54f, mouthY + h * 0.005f, w * 0.58f, mouthY + h * 0.025f)
-                } else {
-                    cubicTo(w * 0.47f, mouthY + h * 0.065f, w * 0.54f, mouthY + h * 0.065f, w * 0.58f, mouthY)
-                }
-            }
-            drawPath(smile, eyeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.032f, cap = StrokeCap.Round))
-        }
-        if (blink > 0.5f) {
-            drawCircle(Color.White.copy(alpha = 0.92f), w * 0.020f, androidx.compose.ui.geometry.Offset(leftEye.x - w * 0.018f, leftEye.y - h * 0.020f))
-            drawCircle(Color.White.copy(alpha = 0.92f), w * 0.020f, androidx.compose.ui.geometry.Offset(rightEye.x - w * 0.018f, rightEye.y - h * 0.020f))
-            drawCircle(Color.White.copy(alpha = 0.62f), w * 0.008f, androidx.compose.ui.geometry.Offset(leftEye.x + w * 0.018f, leftEye.y + h * 0.018f))
-            drawCircle(Color.White.copy(alpha = 0.62f), w * 0.008f, androidx.compose.ui.geometry.Offset(rightEye.x + w * 0.018f, rightEye.y + h * 0.018f))
-        }
+        )
     }
 }
 
