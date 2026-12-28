@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1431,6 +1432,7 @@ private fun HistoryScreen(
                             Text(group.uppercase(), color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
                         }
                         items(groupChats, key = { it.id }) { chat ->
+                            var chatMenuOpen by remember(chat.id) { mutableStateOf(false) }
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel)
                                     .clickable { onOpen(chat.id) }
@@ -1450,7 +1452,18 @@ private fun HistoryScreen(
                                         Text(historyDate(chat.updated), color = Muted, fontSize = 10.sp)
                                     }
                                 }
-                                IconButton(onClick = { onDelete(chat.id) }) { Icon(Icons.Default.DeleteOutline, "Удалить", tint = Muted) }
+                                Box {
+                                    IconButton(onClick = { chatMenuOpen = true }, modifier = Modifier.size(44.dp)) {
+                                        Icon(Icons.Default.MoreVert, "Действия с диалогом", tint = Muted)
+                                    }
+                                    DropdownMenu(expanded = chatMenuOpen, onDismissRequest = { chatMenuOpen = false }, modifier = Modifier.background(Panel)) {
+                                        DropdownMenuItem(
+                                            text = { Text("Удалить диалог", color = Color(0xFFFF8B78)) },
+                                            leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = Color(0xFFFF8B78)) },
+                                            onClick = { chatMenuOpen = false; onDelete(chat.id) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
