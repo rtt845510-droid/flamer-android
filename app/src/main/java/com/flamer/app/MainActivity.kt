@@ -375,7 +375,10 @@ private fun FlamerApp(context: Context) {
                                 } catch (e: Exception) {
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg("Не удалось получить ответ: " + (e.message ?: "проверь подключение"), false))
-                                } finally { sending = false }
+                                } finally {
+                                    sending = false
+                                    try { limitsJson = fetchFlamerLimits(context) } catch (_: Exception) { }
+                                }
                             }
                         }
                     }
@@ -396,7 +399,10 @@ private fun FlamerApp(context: Context) {
                                 } catch (e: Exception) {
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg("Не удалось получить ответ: " + (e.message ?: "проверь подключение"), false))
-                                } finally { sending = false }
+                                } finally {
+                                    sending = false
+                                    try { limitsJson = fetchFlamerLimits(context) } catch (_: Exception) { }
+                                }
                             }
                         }
                     }
@@ -1171,57 +1177,29 @@ private fun FlameBuddy(
                 w * (0.90f - rightPose - wave2 * 0.012f),
                 h * (0.66f + rightPose * 0.72f) + bob
             )
-            // Compact articulated robot arms: graphite shells, orange joint rings and small grippers.
-            val shell = Color(0xFF252A31)
-            val shellEdge = Color(0xFF59616C)
-            val jointOrange = Color(0xFFF08A4B)
-            val innerMetal = Color(0xFF9BA3AD)
-            val armStroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = w * 0.052f,
-                cap = StrokeCap.Round,
-                join = androidx.compose.ui.graphics.StrokeJoin.Round
-            )
-            fun drawRobotArm(start: androidx.compose.ui.geometry.Offset, hand: androidx.compose.ui.geometry.Offset, side: Float) {
-                val elbow = androidx.compose.ui.geometry.Offset(
-                    start.x + (hand.x - start.x) * 0.56f + side * w * 0.025f,
-                    start.y + (hand.y - start.y) * 0.42f
-                )
-                val armPath = Path().apply {
-                    moveTo(start.x, start.y)
-                    quadraticTo(elbow.x, elbow.y, hand.x, hand.y)
-                }
-                drawPath(armPath, shell, style = armStroke)
-                drawPath(
-                    armPath,
-                    jointOrange.copy(alpha = 0.95f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = w * 0.012f,
-                        cap = StrokeCap.Round
-                    )
-                )
-                // Shoulder and elbow pivots.
-                drawCircle(shellEdge, w * 0.043f, start)
-                drawCircle(jointOrange, w * 0.027f, start)
-                drawCircle(Color(0xFF171B20), w * 0.014f, start)
-                drawCircle(shellEdge, w * 0.036f, elbow)
-                drawCircle(jointOrange, w * 0.022f, elbow)
-                drawCircle(Color(0xFF171B20), w * 0.011f, elbow)
-                // Small two-prong gripper instead of a human-like hand.
-                drawCircle(shell, w * 0.042f, hand)
-                drawCircle(shellEdge, w * 0.031f, hand)
-                drawCircle(jointOrange, w * 0.013f, hand)
-                val fingerLength = w * 0.060f
+            // Organic flame arms: tapered tongues of fire that grow directly from the mascot silhouette.
+            fun drawFlameArm(start: androidx.compose.ui.geometry.Offset, hand: androidx.compose.ui.geometry.Offset, side: Float) {
                 val direction = if (side < 0f) -1f else 1f
-                val upper = androidx.compose.ui.geometry.Offset(hand.x + direction * fingerLength * 0.68f, hand.y - fingerLength * 0.72f)
-                val lower = androidx.compose.ui.geometry.Offset(hand.x + direction * fingerLength * 0.68f, hand.y + fingerLength * 0.72f)
-                drawLine(shellEdge, hand, upper, strokeWidth = w * 0.032f, cap = StrokeCap.Round)
-                drawLine(shellEdge, hand, lower, strokeWidth = w * 0.032f, cap = StrokeCap.Round)
-                drawLine(jointOrange, upper, androidx.compose.ui.geometry.Offset(upper.x + direction * fingerLength * 0.34f, upper.y - fingerLength * 0.12f), strokeWidth = w * 0.023f, cap = StrokeCap.Round)
-                drawLine(jointOrange, lower, androidx.compose.ui.geometry.Offset(lower.x + direction * fingerLength * 0.34f, lower.y + fingerLength * 0.12f), strokeWidth = w * 0.023f, cap = StrokeCap.Round)
-                drawCircle(innerMetal.copy(alpha = 0.75f), w * 0.006f, androidx.compose.ui.geometry.Offset(hand.x - w * 0.006f, hand.y - w * 0.006f))
+                val flame = Path().apply {
+                    moveTo(start.x, start.y)
+                    cubicTo(start.x + direction * w * 0.15f, start.y - h * 0.02f, hand.x - direction * w * 0.13f, hand.y - h * 0.12f, hand.x, hand.y)
+                    cubicTo(hand.x - direction * w * 0.11f, hand.y + h * 0.08f, start.x + direction * w * 0.08f, start.y + h * 0.12f, start.x, start.y)
+                    close()
+                }
+                drawPath(flame, brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFFFFC16C), Color(0xFFF4772E), Color(0xFFD94325)),
+                    start = start, end = hand
+                ))
+                val inner = Path().apply {
+                    moveTo(start.x, start.y + h * 0.015f)
+                    cubicTo(start.x + direction * w * 0.075f, start.y + h * 0.025f, hand.x - direction * w * 0.075f, hand.y - h * 0.075f, hand.x - direction * w * 0.018f, hand.y - h * 0.01f)
+                }
+                drawPath(inner, color = Color(0xFFFFD99A).copy(alpha = 0.82f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.012f, cap = StrokeCap.Round))
+                drawCircle(Color(0xFFFFB347).copy(alpha = 0.9f), w * 0.018f, hand)
             }
-            drawRobotArm(leftShoulder, leftHand, -1f)
-            drawRobotArm(rightShoulder, rightHand, 1f)
+            drawFlameArm(leftShoulder, leftHand, -1f)
+            drawFlameArm(rightShoulder, rightHand, 1f)
 
             if (accentVisible) {
                 val sparkleAlpha = (0.55f + wave * 0.25f).coerceIn(0.2f, 0.9f)
@@ -1259,6 +1237,37 @@ private fun FlameBuddy(
                     scaleY = pulse
                 }
         )
+        Canvas(Modifier.fillMaxSize()) {
+            val leftEye = androidx.compose.ui.geometry.Offset(size.width * 0.415f, size.height * 0.655f + bob)
+            val rightEye = androidx.compose.ui.geometry.Offset(size.width * 0.57f, size.height * 0.655f + bob)
+            val browColor = Color(0xFF321A16)
+            if (mood !in setOf("idle", "calm", "rest")) {
+                val lift = when (mood) {
+                    "happy", "excited", "celebrate", "success", "laugh", "love" -> -size.height * 0.012f
+                    "sad", "apologize", "tired", "sleepy" -> size.height * 0.012f
+                    "surprised", "curious", "peek", "idea" -> -size.height * 0.025f
+                    else -> 0f
+                }
+                val leftBrow = Path().apply {
+                    moveTo(leftEye.x - size.width * 0.035f, leftEye.y - size.height * 0.055f + lift)
+                    quadraticTo(leftEye.x, leftEye.y - size.height * 0.072f + lift, leftEye.x + size.width * 0.035f, leftEye.y - size.height * 0.055f + lift)
+                }
+                val rightTilt = if (mood in setOf("curious", "thinking", "thinking_hard", "idea")) -size.height * 0.018f else lift
+                val rightBrow = Path().apply {
+                    moveTo(rightEye.x - size.width * 0.035f, rightEye.y - size.height * 0.055f + rightTilt)
+                    quadraticTo(rightEye.x, rightEye.y - size.height * 0.072f + rightTilt, rightEye.x + size.width * 0.035f, rightEye.y - size.height * 0.055f + rightTilt)
+                }
+                drawPath(leftBrow, browColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.width * 0.012f, cap = StrokeCap.Round))
+                drawPath(rightBrow, browColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.width * 0.012f, cap = StrokeCap.Round))
+                val mouth = Path().apply {
+                    val mx = size.width * 0.493f
+                    val my = size.height * 0.755f + bob
+                    moveTo(mx - size.width * 0.018f, my)
+                    quadraticTo(mx, my + if (mood in setOf("sad", "apologize", "tired")) -size.height * 0.012f else size.height * 0.012f, mx + size.width * 0.018f, my)
+                }
+                drawPath(mouth, Color(0xFFFFB347), style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.width * 0.009f, cap = StrokeCap.Round))
+            }
+        }
     }
 }
 
