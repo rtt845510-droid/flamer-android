@@ -441,7 +441,7 @@ private fun ChatScreen(
             }
             Spacer(Modifier.weight(1f))
             Surface(onClick = onNew, color = Panel, shape = RoundedCornerShape(14.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), modifier = Modifier.size(43.dp)) {
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), modifier = Modifier.size(44.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Add, "Новый чат", tint = Orange, modifier = Modifier.size(21.dp))
                 }
@@ -1391,6 +1391,7 @@ private fun HistoryScreen(
         ) {
             listOf("Все", "Сегодня", "Вчера", "Ранее").forEach { period ->
                 FilterChip(
+                    modifier = Modifier.heightIn(min = 44.dp),
                     selected = selectedPeriod == period,
                     onClick = { selectedPeriod = period },
                     label = { Text(period) },
