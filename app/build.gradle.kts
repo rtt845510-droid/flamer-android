@@ -9,11 +9,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.flamer.app"
+        applicationId = "com.flamer.app.v090"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.9.1"
+        versionCode = 10
+        versionName = "0.9.0"
         buildConfigField("String", "FLAMER_API_BASE_URL", "\"\u0024{providers.gradleProperty(\"flamerApiBaseUrl\").orElse(\"\").get()}\"")
     }
 
@@ -34,6 +34,7 @@ android {
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.10.01")
+    implementation(composeBom)
     androidTestImplementation(composeBom)
 
     implementation("androidx.activity:activity-compose:1.11.0")
