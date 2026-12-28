@@ -766,15 +766,15 @@ private fun FlameBuddy(
         0f, (2f * Math.PI).toFloat(),
         infiniteRepeatable(tween(
             durationMillis = when (mood) {
-                "excited", "happy" -> 1900
-                "talking", "explaining", "teach", "presenting" -> 1250
-                "thinking", "thinking_hard", "curious", "idea" -> 3400
+                "excited", "happy" -> 2400
+                "talking", "explaining", "teach", "presenting" -> 1700
+                "thinking", "thinking_hard", "curious", "idea" -> 4200
                 "listening" -> 3900
-                "binky" -> 760
+                "binky" -> 1100
                 "groom", "sniff", "stretch", "yawn", "shy" -> 1800
-                "explore", "alert", "peek", "wiggle", "tilt", "look" -> 1350
-                "bounce", "surprised", "laugh" -> 850
-                "dance", "playful", "happy" -> 1150
+                "explore", "alert", "peek", "wiggle", "tilt", "look" -> 1850
+                "bounce", "surprised", "laugh" -> 1250
+                "dance", "playful", "happy" -> 1650
                 "wink" -> 2200
                 "rest" -> 6200
                 else -> 4600
@@ -807,14 +807,14 @@ private fun FlameBuddy(
         val w = size.width
         val h = size.height
         val bobAmount = when (mood) {
-            "binky", "celebrate", "celebration" -> 0.040f
+            "binky", "celebrate", "celebration" -> 0.030f
             "rest", "sleepy", "tired" -> 0.002f
             "sniff", "groom", "alert", "peek", "look", "tilt" -> 0.004f
-            "wiggle", "dance", "playful" -> 0.026f
-            "bounce", "surprised" -> 0.045f
+            "wiggle", "dance", "playful" -> 0.019f
+            "bounce", "surprised" -> 0.032f
             "stretch" -> 0.012f
             "yawn", "shy" -> 0.003f
-            "excited", "happy", "laugh" -> 0.020f
+            "excited", "happy", "laugh" -> 0.016f
             else -> 0.008f
         }
         val bob = wave * h * bobAmount
