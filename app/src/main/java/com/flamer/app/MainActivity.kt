@@ -132,6 +132,7 @@ private fun FlamerApp(context: Context) {
     var deleting by remember { mutableStateOf<String?>(null) }
     var clearingHistory by remember { mutableStateOf(false) }
     var historyQuery by remember { mutableStateOf("") }
+    var historyImportStatus by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val active = chats.firstOrNull { it.id == activeId }
 
@@ -148,6 +149,52 @@ private fun FlamerApp(context: Context) {
             chats[index] = old.copy(title = title ?: old.title, updated = System.currentTimeMillis(), messages = messages)
             val sorted = chats.sortedByDescending { it.updated }
             chats.clear(); chats.addAll(sorted); persist()
+        }
+    }
+
+    val historyImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            historyImportStatus = "Читаю резервную копию…"
+            scope.launch {
+                try {
+                    val jsonText = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
+                    }
+                    val array = JSONArray(jsonText)
+                    val imported = (0 until array.length()).mapNotNull { index ->
+                        val item = array.optJSONObject(index) ?: return@mapNotNull null
+                        val messagesArray = item.optJSONArray("messages") ?: JSONArray()
+                        val messages = (0 until messagesArray.length()).mapNotNull { messageIndex ->
+                            val message = messagesArray.optJSONObject(messageIndex) ?: return@mapNotNull null
+                            val text = message.optString("text")
+                            if (text.isBlank()) null else Msg(text, message.optBoolean("user"))
+                        }
+                        if (messages.isEmpty()) return@mapNotNull null
+                        Session(
+                            item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            item.optString("title").ifBlank { "Импортированный диалог" },
+                            item.optLong("updated", System.currentTimeMillis()),
+                            messages
+                        )
+                    }
+                    val existingIds = chats.map { it.id }.toSet()
+                    val newChats = imported.filterNot { it.id in existingIds }
+                    if (newChats.isEmpty()) {
+                        historyImportStatus = "В копии нет новых диалогов."
+                    } else {
+                        chats.addAll(newChats)
+                        val sorted = chats.sortedByDescending { it.updated }
+                        chats.clear(); chats.addAll(sorted)
+                        activeId = newChats.maxByOrNull { it.updated }?.id ?: activeId
+                        tab = 0
+                        persist()
+                        historyImportStatus = "Восстановлено диалогов: ${newChats.size}."
+                    }
+                } catch (e: Exception) {
+                    historyImportStatus = "Не удалось восстановить историю: ${e.message ?: "неверный файл"}"
+                }
+            }
         }
     }
 
@@ -230,6 +277,8 @@ private fun FlamerApp(context: Context) {
             else -> SettingsScreen(
                 Modifier.padding(padding), limitsJson, limitsLoading, limitsError, chats,
                 onClearHistory = { clearingHistory = true },
+                importStatus = historyImportStatus,
+                onImportHistory = { historyImportPicker.launch(arrayOf("application/json", "text/json", "text/plain", "*/*")) },
                 onRefresh = {
                     scope.launch {
                         limitsLoading = true
@@ -1195,6 +1244,8 @@ private fun SettingsScreen(
     error: String?,
     chats: List<Session>,
     onClearHistory: () -> Unit,
+    importStatus: String?,
+    onImportHistory: () -> Unit,
     onRefresh: () -> Unit
 ) {
     LaunchedEffect(Unit) { onRefresh() }
@@ -1280,6 +1331,11 @@ private fun SettingsScreen(
                 Text("ДАННЫЕ И ИСТОРИЯ", color = Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                 Text("Диалогов: ${chats.size} · сообщений: ${chats.sumOf { it.messages.size }}", color = White, fontSize = 13.sp)
                 Text("История хранится локально на этом устройстве. Примерный объём текста: ${storageKb} КБ.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                Text("Можно перенести переписки из прежней версии FLAMER с помощью сохранённой резервной копии.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                OutlinedButton(onClick = onImportHistory, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), enabled = !loading) { Text("Восстановить переписки") }
+                importStatus?.let {
+                    Text(it, color = if (it.startsWith("Не удалось")) Color(0xFFFFB18F) else SoftText, fontSize = 11.sp, lineHeight = 16.sp)
+                }
                 OutlinedButton(onClick = onClearHistory, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF8B78))) { Text("Очистить историю") }
             }
         }
