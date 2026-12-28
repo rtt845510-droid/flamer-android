@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,7 +84,7 @@ private val SoftText = Color(0xFFBCC1C8)
 private const val PREFS = "flamer_chats"
 private const val DATA = "sessions"
 
-data class Msg(val text: String, val user: Boolean, val imagePath: String? = null)
+data class Msg(val text: String, val user: Boolean, val imagePath: String? = null, val imagePaths: List<String> = imagePath?.let { listOf(it) }.orEmpty())
 data class Session(val id: String, val title: String, val updated: Long, val messages: List<Msg>)
 
 class MainActivity : ComponentActivity() {
@@ -93,7 +94,11 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Bg, surface = Panel, primary = Orange,
                 onBackground = White, onSurface = White
-            )) { FlamerApp(applicationContext) }
+            )) {
+                var splashVisible by remember { mutableStateOf(true) }
+                LaunchedEffect(Unit) { kotlinx.coroutines.delay(1900L); splashVisible = false }
+                if (splashVisible) FlamerSplashScreen() else FlamerApp(applicationContext)
+            }
         }
     }
 }
@@ -105,7 +110,10 @@ private fun readChats(context: Context): List<Session> = try {
         val arr = item.optJSONArray("messages") ?: JSONArray()
         val msgs = (0 until arr.length()).map { j ->
             val m = arr.getJSONObject(j)
-            Msg(m.optString("text"), m.optBoolean("user"), m.optString("imagePath").takeIf { it.isNotBlank() })
+            val legacyPath = m.optString("imagePath").takeIf { it.isNotBlank() }
+            val pathsArray = m.optJSONArray("imagePaths")
+            val paths = if (pathsArray != null) (0 until pathsArray.length()).mapNotNull { pathsArray.optString(it).takeIf(String::isNotBlank) } else legacyPath?.let { listOf(it) }.orEmpty()
+            Msg(m.optString("text"), m.optBoolean("user"), legacyPath, paths)
         }
         Session(item.optString("id"), item.optString("title"), item.optLong("updated"), msgs)
     }.sortedByDescending { it.updated }
@@ -116,7 +124,8 @@ private fun writeChats(context: Context, chats: List<Session>) {
     chats.forEach { chat ->
         val msgs = JSONArray()
         chat.messages.forEach {
-            msgs.put(JSONObject().put("text", it.text).put("user", it.user).put("imagePath", it.imagePath ?: ""))
+            val paths = JSONArray().apply { it.imagePaths.forEach { path -> put(path) } }
+            msgs.put(JSONObject().put("text", it.text).put("user", it.user).put("imagePath", it.imagePath ?: "").put("imagePaths", paths))
         }
         array.put(JSONObject().put("id", chat.id).put("title", chat.title).put("updated", chat.updated).put("messages", msgs))
     }
@@ -136,8 +145,8 @@ private fun FlamerApp(context: Context) {
     var limitsJson by remember { mutableStateOf<JSONObject?>(null) }
     var limitsLoading by remember { mutableStateOf(false) }
     var limitsError by remember { mutableStateOf<String?>(null) }
-    var attachedImage by remember { mutableStateOf<Uri?>(null) }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { attachedImage = it }
+    var attachedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected -> attachedImages = selected.take(3) }
     var deleting by remember { mutableStateOf<String?>(null) }
     var clearingHistory by remember { mutableStateOf(false) }
     var historyQuery by remember { mutableStateOf("") }
@@ -233,33 +242,33 @@ private fun FlamerApp(context: Context) {
         when (tab) {
             0 -> ChatScreen(
                 Modifier.padding(padding), active, draft, { draft = it }, sending,
-                attachedImage,
-                { imagePicker.launch("image/*") },
-                { attachedImage = null },
+                attachedImages,
+                { if (attachedImages.size < 3) imagePicker.launch(arrayOf("image/*")) },
+                { attachedImages = emptyList() },
                 { createChat() },
                 {
                     val caption = draft.trim()
-                    val imageToSend = attachedImage
-                    val promptText = caption.ifBlank { if (imageToSend != null) "Подробно проанализируй это изображение." else "" }
-                    if ((caption.isNotEmpty() || imageToSend != null) && !sending) {
+                    val imagesToSend = attachedImages
+                    val promptText = caption.ifBlank { if (imagesToSend.isNotEmpty()) "Подробно проанализируй прикреплённые изображения." else "" }
+                    if ((caption.isNotEmpty() || imagesToSend.isNotEmpty()) && !sending) {
                         val id = active?.id ?: ""
                         if (id.isNotBlank()) {
                             val old = active?.messages.orEmpty()
-                            saveMessages(id, old + Msg(caption, true), if (old.isEmpty()) caption.take(42).ifBlank { "Фото" } else null)
-                            draft = ""; attachedImage = null; sending = true
+                            saveMessages(id, old + Msg(caption, true), if (old.isEmpty()) caption.take(42).ifBlank { if (imagesToSend.isNotEmpty()) "Фото" else "Новый чат" } else null)
+                            draft = ""; attachedImages = emptyList(); sending = true
                             scope.launch {
                                 try {
-                                    if (imageToSend != null) {
-                                        val savedImagePath = withContext(Dispatchers.IO) { saveChatImage(context, imageToSend) }
+                                    val savedImagePaths = withContext(Dispatchers.IO) { imagesToSend.map { saveChatImage(context, it) } }
+                                    if (savedImagePaths.isNotEmpty()) {
                                         val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
-                                        val lastIndex = current.indexOfLast { it.user && it.text == caption && it.imagePath == null }
+                                        val lastIndex = current.indexOfLast { it.user && it.text == caption && it.imagePaths.isEmpty() }
                                         if (lastIndex >= 0) {
                                             val updated = current.toMutableList()
-                                            updated[lastIndex] = updated[lastIndex].copy(imagePath = savedImagePath)
+                                            updated[lastIndex] = updated[lastIndex].copy(imagePath = savedImagePaths.first(), imagePaths = savedImagePaths)
                                             saveMessages(id, updated)
                                         }
                                     }
-                                    val answer = sendToFlamerCore(promptText, context, imageToSend, old, reasoningEffort)
+                                    val answer = sendToFlamerCore(promptText, context, imagesToSend, old, reasoningEffort)
                                     val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
                                     saveMessages(id, current + Msg(answer, false))
                                 } catch (e: Exception) {
@@ -346,11 +355,11 @@ private fun FlamerApp(context: Context) {
 @Composable
 private fun ChatScreen(
     modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
-    sending: Boolean, imageUri: Uri?, onPickImage: () -> Unit, onClearImage: () -> Unit,
+    sending: Boolean, imageUris: List<Uri>, onPickImage: () -> Unit, onClearImage: () -> Unit,
     onNew: () -> Unit, onSend: () -> Unit, onRetry: (String) -> Unit,
     reasoningEffort: String, onReasoningEffort: (String) -> Unit
 ) {
-    val imageAttached = imageUri != null
+    val imageAttached = imageUris.isNotEmpty()
     val lastAssistant = chat?.messages?.lastOrNull()?.takeIf { !it.user }?.text
     val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1563,7 +1572,7 @@ private suspend fun fetchFlamerLimits(context: Context): JSONObject = withContex
 private suspend fun sendToFlamerCore(
     message: String,
     context: Context,
-    imageUri: Uri? = null,
+    imageUris: List<Uri> = emptyList(),
     previousMessages: List<Msg> = emptyList(),
     reasoningEffort: String = "low",
 ): String = withContext(Dispatchers.IO) {
@@ -1580,7 +1589,7 @@ private suspend fun sendToFlamerCore(
         val history = JSONArray().apply {
             previousMessages.takeLast(12).forEach { item ->
                 val content = item.text.takeLast(4000).ifBlank {
-                    if (item.user && item.imagePath != null) "[Пользователь ранее прикреплял изображение.]" else ""
+                    if (item.user && item.imagePaths.isNotEmpty()) "[Пользователь ранее прикреплял " + item.imagePaths.size + " изображений.]" else ""
                 }
                 if (content.isNotBlank()) put(JSONObject()
                     .put("role", if (item.user) "user" else "assistant")
@@ -1590,15 +1599,19 @@ private suspend fun sendToFlamerCore(
         val body = JSONObject().put("message", message)
             .put("history", history)
             .put("reasoning_effort", reasoningEffort)
-        if (imageUri != null) {
-            val mime = context.contentResolver.getType(imageUri) ?: "image/jpeg"
-            if (mime !in setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")) throw IllegalArgumentException("Поддерживаются фото JPEG, PNG, WebP и GIF.")
-            val bytes = context.contentResolver.openInputStream(imageUri)?.use { it.readBytes() }
-                ?: throw IllegalStateException("Не удалось открыть выбранное фото.")
-            if (bytes.isEmpty() || bytes.size > 7 * 1024 * 1024) throw IllegalArgumentException("Размер фото должен быть не больше 7 МБ.")
-            val supportedMime = if (mime == "image/jpg") "image/jpeg" else mime
-            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
-            body.put("image_data", "data:$supportedMime;base64,$encoded")
+        if (imageUris.size > 3) throw IllegalArgumentException("Можно прикрепить не больше 3 фото.")
+        if (imageUris.isNotEmpty()) {
+            val encodedImages = JSONArray()
+            imageUris.forEach { uri ->
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                if (mime !in setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")) throw IllegalArgumentException("Поддерживаются фото JPEG, PNG, WebP и GIF.")
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("Не удалось открыть одно из выбранных фото.")
+                if (bytes.isEmpty() || bytes.size > 7 * 1024 * 1024) throw IllegalArgumentException("Размер каждого фото должен быть не больше 7 МБ.")
+                val supportedMime = if (mime == "image/jpg") "image/jpeg" else mime
+                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                encodedImages.put("data:$supportedMime;base64,$encoded")
+            }
+            body.put("image_data_list", encodedImages)
         }
         connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
