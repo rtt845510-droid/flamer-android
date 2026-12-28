@@ -301,7 +301,7 @@ private fun ChatScreen(
                 roamSteps = 0
             }
 
-            LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY, messages.size) {
+            LaunchedEffect(isDocked, termHintVisible, draggingBuddy, maxX, maxY) {
                 if (isDocked) {
                     // He can leave home to get your attention while thinking, then
                     // the roaming cycle will bring him back to his familiar corner.
@@ -309,14 +309,21 @@ private fun ChatScreen(
                     buddyY = (maxY * 0.20f).coerceIn(8f, maxY)
                 } else if (!draggingBuddy && !termHintVisible) {
                     while (true) {
-                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(900L, 1750L))
+                        kotlinx.coroutines.delay(kotlin.random.Random.nextLong(2800L, 4200L))
                         if (!isDocked && !termHintVisible && !draggingBuddy) {
-                            val action = listOf(
-                                "sniff", "explore", "alert", "groom", "rest", "curious",
-                                "binky", "peek", "wiggle", "stretch", "bounce", "dance",
-                                "yawn", "tilt", "look", "playful", "shy", "happy",
-                                "surprised", "laugh", "wink"
-                            ).random()
+                            // Most of the time Flamer chooses calm, small gestures.
+                            // Energetic moves remain, but happen less often so he feels settled.
+                            val action = if (kotlin.random.Random.nextFloat() < 0.82f) {
+                                listOf(
+                                    "sniff", "explore", "groom", "rest", "curious",
+                                    "peek", "stretch", "yawn", "tilt", "look", "shy", "calm"
+                                ).random()
+                            } else {
+                                listOf(
+                                    "alert", "binky", "wiggle", "bounce", "dance",
+                                    "playful", "happy", "surprised", "laugh", "wink"
+                                ).random()
+                            }
                             buddyGesture = action
 
                             // Keep a recognizable home in the lower-right corner.
@@ -384,14 +391,19 @@ private fun ChatScreen(
                 }
             }
 
+            // A damped spring makes movement feel like a smooth glide rather than a quick hop.
+            val travelSpring = spring<Float>(
+                dampingRatio = 1.0f,
+                stiffness = 48f
+            )
             val animatedX by animateFloatAsState(
                 targetValue = buddyX.coerceIn(0f, maxX),
-                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1200 else 1450, easing = FastOutSlowInEasing),
+                animationSpec = if (draggingBuddy) snap() else travelSpring,
                 label = "flamer_roam_x"
             )
             val animatedY by animateFloatAsState(
                 targetValue = buddyY.coerceIn(0f, maxY),
-                animationSpec = tween(if (draggingBuddy) 0 else if (isDocked || termHintVisible) 1200 else 1450, easing = FastOutSlowInEasing),
+                animationSpec = if (draggingBuddy) snap() else travelSpring,
                 label = "flamer_roam_y"
             )
 
@@ -778,7 +790,7 @@ private fun FlameBuddy(
     val speaking = mouthTalking || mood in setOf("talking", "listening", "explaining", "teach", "presenting")
     val mouthOpen = if (speaking) 0.045f + mouthPulse * 0.105f else if (mood in setOf("excited", "surprised", "celebrate", "success")) 0.10f else 0.035f
     val pose = GESTURE_POSES[mood] ?: GESTURE_POSES["idle"]!!
-    val leftX by animateFloatAsState(pose.lx, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "left_hand_x")
+    val leftX by animateFloatAsState(pose.lx, animationSpec = spring(dampingRatio = 0.92f, stiffness = 95f), label = "left_hand_x")
     val leftY by animateFloatAsState(pose.ly, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "left_hand_y")
     val rightX by animateFloatAsState(pose.rx, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "right_hand_x")
     val rightY by animateFloatAsState(pose.ry, animationSpec = spring(dampingRatio = 0.82f, stiffness = 145f), label = "right_hand_y")
