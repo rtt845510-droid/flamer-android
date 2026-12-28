@@ -1421,15 +1421,35 @@ private fun SettingsScreen(
                     val requestLimit = provider?.optString("requests_limit").orEmpty()
                     val tokenRemaining = provider?.optString("tokens_remaining").orEmpty()
                     val tokenLimit = provider?.optString("tokens_limit").orEmpty()
+                    val requestFraction = quotaRemainingFraction(requestRemaining, requestLimit)
+                    val tokenFraction = quotaRemainingFraction(tokenRemaining, tokenLimit)
 
                     Text("ЗАПРОСЫ В ДЕНЬ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (requestRemaining.isNotBlank() && requestLimit.isNotBlank()) "$requestRemaining из $requestLimit осталось" else "Ждём первый ответ Groq", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    requestFraction?.let { fraction ->
+                        LinearProgressIndicator(
+                            progress = fraction,
+                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                            color = Orange,
+                            trackColor = Border
+                        )
+                        Text("${(fraction * 100).roundToInt()}% лимита запросов осталось", color = Muted, fontSize = 10.sp)
+                    }
                     if (requestReset.isNotBlank()) {
                         Text("Окно запросов обновится: ${formatGroqResetCountdown(requestReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 11.sp)
                     }
                     Divider(color = Border)
                     Text("ТОКЕНЫ В МИНУТУ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (tokenRemaining.isNotBlank() && tokenLimit.isNotBlank()) "$tokenRemaining из $tokenLimit осталось" else "Ждём первый ответ Groq", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    tokenFraction?.let { fraction ->
+                        LinearProgressIndicator(
+                            progress = fraction,
+                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                            color = Orange,
+                            trackColor = Border
+                        )
+                        Text("${(fraction * 100).roundToInt()}% лимита токенов осталось", color = Muted, fontSize = 10.sp)
+                    }
                     if (tokenReset.isNotBlank()) {
                         Text("Окно токенов обновится: ${formatGroqResetCountdown(tokenReset, providerSampleAt, nowEpochMs)}", color = Muted, fontSize = 11.sp)
                     }
@@ -1461,8 +1481,15 @@ private fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("FLAMER  /  VERSION 0.7.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
+        Text("FLAMER  /  VERSION 0.8.0", color = Muted, fontSize = 10.sp, letterSpacing = 1.15.sp, fontWeight = FontWeight.Medium)
     }
+}
+
+private fun quotaRemainingFraction(remaining: String, limit: String): Float? {
+    val left = remaining.trim().replace(",", ".").toDoubleOrNull() ?: return null
+    val total = limit.trim().replace(",", ".").toDoubleOrNull() ?: return null
+    if (total <= 0.0) return null
+    return (left / total).toFloat().coerceIn(0f, 1f)
 }
 
 private fun parseGroqResetSeconds(raw: String): Double? {
