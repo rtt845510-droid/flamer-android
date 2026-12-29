@@ -1,3 +1,4 @@
+// FLAMER launcher artwork is provided by app/src/main/res/drawable/flamer_logo.xml.
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -17,8 +18,6 @@ android {
         buildConfigField("String", "FLAMER_API_BASE_URL", "\"${providers.gradleProperty("flamerApiBaseUrl").orElse("").get()}\"")
     }
 
-    sourceSets.getByName("main").res.srcDir(layout.buildDirectory.dir("generated/flamerLogoRes"))
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -32,24 +31,6 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-}
-
-val extractFlamerLogo by tasks.registering(Copy::class) {
-    val logoArchive = rootProject.file("flamer-logo.zip")
-    from(zipTree(logoArchive)) {
-        include("logoflamer.PNG")
-        rename { "flamer_logo.png" }
-    }
-    into(layout.buildDirectory.dir("generated/flamerLogoRes/drawable-nodpi"))
-    doFirst {
-        if (!logoArchive.exists()) {
-            throw GradleException("Не найден flamer-logo.zip в корне репозитория")
-        }
-    }
-}
-
-tasks.named("preBuild").configure {
-    dependsOn(extractFlamerLogo)
 }
 
 dependencies {
