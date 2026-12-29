@@ -1186,29 +1186,39 @@ private fun FlameBuddy(
                 w * (0.90f - rightPose - wave2 * 0.012f),
                 h * (0.66f + rightPose * 0.72f) + bob
             )
-            // Organic flame arms: tapered tongues of fire that grow directly from the mascot silhouette.
-            fun drawFlameArm(start: androidx.compose.ui.geometry.Offset, hand: androidx.compose.ui.geometry.Offset, side: Float) {
-                val direction = if (side < 0f) -1f else 1f
-                val flame = Path().apply {
-                    moveTo(start.x, start.y)
-                    cubicTo(start.x + direction * w * 0.15f, start.y - h * 0.02f, hand.x - direction * w * 0.13f, hand.y - h * 0.12f, hand.x, hand.y)
-                    cubicTo(hand.x - direction * w * 0.11f, hand.y + h * 0.08f, start.x + direction * w * 0.08f, start.y + h * 0.12f, start.x, start.y)
+            // Compact flame wisps grow from the body edge; no detached palms, fingers or mechanical joints.
+            fun drawFlameWisp(side: Float, pose: Float, sway: Float) {
+                val dir = if (side < 0f) -1f else 1f
+                val root = androidx.compose.ui.geometry.Offset(w * (if (dir < 0f) 0.285f else 0.715f), h * 0.635f + bob)
+                val tip = androidx.compose.ui.geometry.Offset(
+                    w * (if (dir < 0f) 0.105f else 0.895f),
+                    h * (0.575f + pose * 0.45f + sway * 0.012f) + bob
+                )
+                val outer = Path().apply {
+                    moveTo(root.x, root.y - h * 0.035f)
+                    cubicTo(root.x + dir * w * 0.055f, root.y - h * 0.075f,
+                        tip.x - dir * w * 0.045f, tip.y + h * 0.085f,
+                        tip.x, tip.y)
+                    cubicTo(tip.x - dir * w * 0.005f, tip.y + h * 0.115f,
+                        root.x + dir * w * 0.025f, root.y + h * 0.075f,
+                        root.x, root.y + h * 0.035f)
                     close()
                 }
-                drawPath(flame, brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFFFFC16C), Color(0xFFF4772E), Color(0xFFD94325)),
-                    start = start, end = hand
+                drawPath(outer, brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFFFFB45C), Color(0xFFF4772E), Color(0xFFD94325)),
+                    start = root, end = tip
                 ))
                 val inner = Path().apply {
-                    moveTo(start.x, start.y + h * 0.015f)
-                    cubicTo(start.x + direction * w * 0.075f, start.y + h * 0.025f, hand.x - direction * w * 0.075f, hand.y - h * 0.075f, hand.x - direction * w * 0.018f, hand.y - h * 0.01f)
+                    moveTo(root.x + dir * w * 0.008f, root.y + h * 0.018f)
+                    cubicTo(root.x + dir * w * 0.045f, root.y - h * 0.005f,
+                        tip.x - dir * w * 0.025f, tip.y + h * 0.09f,
+                        tip.x - dir * w * 0.012f, tip.y + h * 0.035f)
                 }
-                drawPath(inner, color = Color(0xFFFFD99A).copy(alpha = 0.82f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.012f, cap = StrokeCap.Round))
-                drawCircle(Color(0xFFFFB347).copy(alpha = 0.9f), w * 0.018f, hand)
+                drawPath(inner, color = Color(0xFFFFD99A).copy(alpha = 0.72f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.009f, cap = StrokeCap.Round))
             }
-            drawFlameArm(leftShoulder, leftHand, -1f)
-            drawFlameArm(rightShoulder, rightHand, 1f)
+            drawFlameWisp(-1f, leftPose, wave)
+            drawFlameWisp(1f, rightPose, wave2)
 
             if (accentVisible) {
                 val sparkleAlpha = (0.55f + wave * 0.25f).coerceIn(0.2f, 0.9f)
