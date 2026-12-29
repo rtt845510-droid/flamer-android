@@ -1186,39 +1186,94 @@ private fun FlameBuddy(
                 w * (0.90f - rightPose - wave2 * 0.012f),
                 h * (0.66f + rightPose * 0.72f) + bob
             )
-            // Compact flame wisps grow from the body edge; no detached palms, fingers or mechanical joints.
-            fun drawFlameWisp(side: Float, pose: Float, sway: Float) {
+            // Bent, readable fire arms: rounded upper arm + forearm + small mitten-like hand.
+            // Drawn behind the mascot so each arm visibly grows out of its side rather than floating like a wing.
+            fun drawFireArm(side: Float, pose: Float, sway: Float) {
                 val dir = if (side < 0f) -1f else 1f
-                val root = androidx.compose.ui.geometry.Offset(w * (if (dir < 0f) 0.285f else 0.715f), h * 0.635f + bob)
-                val tip = androidx.compose.ui.geometry.Offset(
-                    w * (if (dir < 0f) 0.105f else 0.895f),
-                    h * (0.575f + pose * 0.45f + sway * 0.012f) + bob
+                val shoulder = androidx.compose.ui.geometry.Offset(w * (if (dir < 0f) 0.285f else 0.715f), h * 0.615f + bob)
+                val elbow = androidx.compose.ui.geometry.Offset(
+                    w * (0.285f + dir * 0.105f),
+                    h * (0.685f + pose * 0.10f) + bob
                 )
-                val outer = Path().apply {
-                    moveTo(root.x, root.y - h * 0.035f)
-                    cubicTo(root.x + dir * w * 0.055f, root.y - h * 0.075f,
-                        tip.x - dir * w * 0.045f, tip.y + h * 0.085f,
-                        tip.x, tip.y)
-                    cubicTo(tip.x - dir * w * 0.005f, tip.y + h * 0.115f,
-                        root.x + dir * w * 0.025f, root.y + h * 0.075f,
-                        root.x, root.y + h * 0.035f)
-                    close()
+                val wrist = androidx.compose.ui.geometry.Offset(
+                    w * (0.285f + dir * (0.155f + sway * 0.008f)),
+                    h * (0.625f + pose * 0.18f + sway * 0.008f) + bob
+                )
+                val armPath = Path().apply {
+                    moveTo(shoulder.x, shoulder.y)
+                    cubicTo(
+                        shoulder.x + dir * w * 0.045f, shoulder.y + h * 0.075f,
+                        elbow.x - dir * w * 0.025f, elbow.y - h * 0.015f,
+                        elbow.x, elbow.y
+                    )
+                    quadraticTo(
+                        elbow.x + dir * w * 0.035f, elbow.y - h * 0.035f,
+                        wrist.x, wrist.y
+                    )
                 }
-                drawPath(outer, brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFFFFB45C), Color(0xFFF4772E), Color(0xFFD94325)),
-                    start = root, end = tip
-                ))
-                val inner = Path().apply {
-                    moveTo(root.x + dir * w * 0.008f, root.y + h * 0.018f)
-                    cubicTo(root.x + dir * w * 0.045f, root.y - h * 0.005f,
-                        tip.x - dir * w * 0.025f, tip.y + h * 0.09f,
-                        tip.x - dir * w * 0.012f, tip.y + h * 0.035f)
+                val armStroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = w * 0.052f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+                drawPath(armPath, color = Color(0xFFB83B25), style = armStroke)
+                drawPath(
+                    armPath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFFFFB65F), Color(0xFFF4772E), Color(0xFFE6532D)),
+                        start = shoulder,
+                        end = wrist
+                    ),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = w * 0.040f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+                drawPath(
+                    armPath,
+                    color = Color(0xFFFFD99A).copy(alpha = 0.62f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = w * 0.009f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+
+                // A compact rounded palm with three soft fingertips — no spikes or feather-like tips.
+                val palm = androidx.compose.ui.geometry.Offset(
+                    wrist.x + dir * w * 0.012f,
+                    wrist.y - h * 0.004f
+                )
+                val palmRadius = w * 0.026f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFC16F), Color(0xFFF4772E), Color(0xFFD94325)),
+                        center = palm,
+                        radius = palmRadius * 1.8f
+                    ),
+                    radius = palmRadius,
+                    center = palm
+                )
+                val fingertipRadius = w * 0.012f
+                listOf(-1f, 0f, 1f).forEach { finger ->
+                    drawCircle(
+                        color = if (finger == 0f) Color(0xFFFFB65F) else Color(0xFFF4772E),
+                        radius = fingertipRadius,
+                        center = androidx.compose.ui.geometry.Offset(
+                            palm.x + dir * palmRadius * 0.72f,
+                            palm.y + finger * palmRadius * 0.72f
+                        )
+                    )
                 }
-                drawPath(inner, color = Color(0xFFFFD99A).copy(alpha = 0.72f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.009f, cap = StrokeCap.Round))
+                drawCircle(
+                    color = Color(0xFFFFD99A).copy(alpha = 0.78f),
+                    radius = w * 0.006f,
+                    center = androidx.compose.ui.geometry.Offset(palm.x - dir * w * 0.008f, palm.y - w * 0.009f)
+                )
             }
-            drawFlameWisp(-1f, leftPose, wave)
-            drawFlameWisp(1f, rightPose, wave2)
+            drawFireArm(-1f, leftPose, wave)
+            drawFireArm(1f, rightPose, wave2)
 
             if (accentVisible) {
                 val sparkleAlpha = (0.55f + wave * 0.25f).coerceIn(0.2f, 0.9f)
