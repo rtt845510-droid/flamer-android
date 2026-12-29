@@ -11,11 +11,15 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.groq import GroqRuntime
 from app.core.orchestrator import prepare_turn, resolve_model
+from app.core.memory import (
+    SupabaseNotConfigured, create_anonymous_session, load_memory_context,
+    refresh_session, save_explicit_memory, verify_user,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("flamer.ai_core")
@@ -163,6 +167,9 @@ class ChatRequest(BaseModel):
     image_data: str | None = Field(default=None, max_length=10_000_000)
     image_data_list: list[str] = Field(default_factory=list, max_length=3)
 
+class RefreshSessionRequest(BaseModel):
+    refresh_token: str = Field(min_length=20, max_length=4096)
+
 class ChatResponse(BaseModel):
     reply: str
     model: str
@@ -181,6 +188,37 @@ async def health():
     return {"status": "ok", "service": APP_NAME,
             "groq_configured": bool(os.getenv("GROQ_API_KEY")),
             "models": len(MODEL_CATALOG)}
+
+@app.post("/v1/auth/anonymous")
+async def anonymous_session():
+    try:
+        session = await create_anonymous_session(_HTTP_CLIENT)
+        return session
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except httpx.HTTPStatusError as exc:
+        logger.error("Supabase anonymous sign-in failed: %s", exc.response.status_code)
+        raise HTTPException(status_code=502, detail="Не удалось создать защищённую сессию FLAMER.")
+    except (httpx.HTTPError, ValueError):
+        logger.exception("Supabase anonymous sign-in failed")
+        raise HTTPException(status_code=502, detail="Не удалось создать защищённую сессию FLAMER.")
+
+
+@app.post("/v1/auth/refresh")
+async def refresh_anonymous_session(request: RefreshSessionRequest):
+    try:
+        return await refresh_session(_HTTP_CLIENT, request.refresh_token)
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in (400, 401, 403):
+            raise HTTPException(status_code=401, detail="Сессия FLAMER истекла. Создай новую сессию.")
+        logger.error("Supabase refresh failed: %s", exc.response.status_code)
+        raise HTTPException(status_code=502, detail="Не удалось обновить сессию FLAMER.")
+    except httpx.HTTPError:
+        logger.exception("Supabase refresh failed")
+        raise HTTPException(status_code=502, detail="Не удалось обновить сессию FLAMER.")
+
 
 @app.get("/v1/models")
 async def models():
@@ -209,7 +247,21 @@ async def limits():
         }
 
 @app.post("/v1/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, authorization: str | None = Header(default=None)):
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    if not token or token == authorization:
+        raise HTTPException(status_code=401, detail="Для чата нужна активная сессия FLAMER.")
+    try:
+        authenticated_user = await verify_user(_HTTP_CLIENT, token)
+    except SupabaseNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except PermissionError:
+        raise HTTPException(status_code=401, detail="Сессия FLAMER недействительна. Перезапусти приложение.")
+    except httpx.HTTPError:
+        logger.exception("Could not verify Supabase session")
+        raise HTTPException(status_code=503, detail="Не удалось проверить сессию FLAMER.")
+    user_id = str(authenticated_user["id"])
+
     selected = next((item for item in MODEL_CATALOG if item["id"] == request.model_id), None)
     if not selected:
         raise HTTPException(status_code=400, detail="Неизвестная модель.")
@@ -255,6 +307,12 @@ async def chat(request: ChatRequest):
         content = parts
 
     chat_messages = prepare_turn(request.history, content)
+    try:
+        memory_context = await load_memory_context(_HTTP_CLIENT, token, user_id)
+        if memory_context:
+            chat_messages.insert(1, {"role": "system", "content": memory_context})
+    except (httpx.HTTPError, SupabaseNotConfigured, ValueError):
+        logger.exception("Memory retrieval failed; continuing without long-term memory")
 
     # All catalogue entries use the already configured Groq key.
     endpoint = GROQ_URL
@@ -317,5 +375,9 @@ async def chat(request: ChatRequest):
         limits_snapshot = dict(_usage.get("limits", {}).get(usage_model_id, {}))
     logger.info("Chat completed in %.0f ms (model=%s, provider=%s, tokens=%s)",
                 (time.perf_counter()-started)*1000, selected_model, selected["provider"], used["total_tokens"])
+    try:
+        await save_explicit_memory(_HTTP_CLIENT, token, user_id, request.message)
+    except (httpx.HTTPError, SupabaseNotConfigured, ValueError):
+        logger.exception("Explicit memory save failed; chat response remains successful")
     return ChatResponse(reply=reply.strip(), model=selected_model, provider=selected["provider"],
                         usage=used, limits=limits_snapshot)
