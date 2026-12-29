@@ -57,6 +57,10 @@ def _load_state():
 
 _usage = _load_state()
 _HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0))
+_GROQ_MODEL_IDS: set[str] = set()
+_GROQ_MODELS_CHECKED_AT = 0.0
+_GROQ_MODELS_LOCK = asyncio.Lock()
+GROQ_MODELS_CACHE_SECONDS = 300
 
 def _save_state():
     try:
@@ -83,19 +87,48 @@ def _model_usage(model_id):
         "blocked_until_epoch_ms": 0, "blocked_reason": ""
     })
 
+async def _refresh_groq_model_ids():
+    global _GROQ_MODEL_IDS, _GROQ_MODELS_CHECKED_AT
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        _GROQ_MODEL_IDS = set()
+        return
+    if time.monotonic() - _GROQ_MODELS_CHECKED_AT < GROQ_MODELS_CACHE_SECONDS:
+        return
+    async with _GROQ_MODELS_LOCK:
+        if time.monotonic() - _GROQ_MODELS_CHECKED_AT < GROQ_MODELS_CACHE_SECONDS:
+            return
+        try:
+            response = await _HTTP_CLIENT.get(
+                GROQ_MODELS_URL,
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=httpx.Timeout(12.0, connect=5.0),
+            )
+            response.raise_for_status()
+            payload = response.json()
+            _GROQ_MODEL_IDS = {
+                item.get("id", "") for item in payload.get("data", [])
+                if isinstance(item, dict) and isinstance(item.get("id"), str)
+            }
+            _GROQ_MODELS_CHECKED_AT = time.monotonic()
+        except (httpx.HTTPError, ValueError, TypeError):
+            logger.warning("Could not refresh Groq model list; retaining last known catalog")
+
 def _model_catalog_snapshot():
     now = int(time.time() * 1000)
     result = []
     for item in MODEL_CATALOG:
         provider_ready = bool(os.getenv("GROQ_API_KEY"))
+        model_confirmed = not _GROQ_MODEL_IDS or item["model"] in _GROQ_MODEL_IDS
         stats = _model_usage(item["id"])
         blocked_until = int(stats.get("blocked_until_epoch_ms") or 0)
         if blocked_until <= now:
             stats["blocked_until_epoch_ms"] = 0
             stats["blocked_reason"] = ""
-        available = provider_ready and blocked_until <= now
+        available = provider_ready and model_confirmed and blocked_until <= now
         reason = "" if available else (
             "Нужен GROQ_API_KEY на сервере" if not provider_ready else
+            "Модель сейчас отсутствует в каталоге Groq" if not model_confirmed else
             stats.get("blocked_reason") or "Временно недоступна"
         )
         result.append({**item, "available": available, "unavailable_reason": reason,
@@ -163,10 +196,12 @@ async def health():
 
 @app.get("/v1/models")
 async def models():
+    await _refresh_groq_model_ids()
     return {"models": _model_catalog_snapshot()}
 
 @app.get("/v1/limits")
 async def limits():
+    await _refresh_groq_model_ids()
     async with STATE_LOCK:
         if _usage.get("date") != _utc_day():
             _usage.clear()
