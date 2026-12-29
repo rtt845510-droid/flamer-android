@@ -919,26 +919,73 @@ private fun ChatScreen(
                             trailingIcon = { if (reasoningEffort == value) Text("✓", color = Orange) }
                         )
                     }
-                    Divider(color = Border, modifier = Modifier.padding(vertical = 5.dp))
-                    Text("МОДЕЛЬ", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp), letterSpacing = 1.sp)
-                    modelOptions.forEach { model ->
+                    Spacer(Modifier.height(7.dp))
+                    Divider(color = Color(0xFF30343B), thickness = 1.dp)
+                    Text(
+                        "ВЫБОР МОДЕЛИ",
+                        color = Muted,
+                        fontSize = 9.sp,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 7.dp),
+                        letterSpacing = 1.25.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    modelOptions.forEachIndexed { index, model ->
+                        val displayName = when (model.id) {
+                            "flamer-groq" -> "Основная"
+                            "groq-gpt-oss-20b" -> "Быстрая"
+                            "groq-qwen3.8-27b" -> "Мультимодальная"
+                            else -> model.name
+                        }
+                        val isSelected = selectedModelId == model.id
                         DropdownMenuItem(
                             enabled = model.available,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(if (isSelected) Color(0x1FE67E51) else Color.Transparent),
                             text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(model.name, color = if (selectedModelId == model.id) Orange else if (model.available) White else Muted, fontSize = 12.sp)
-                                    Text(
-                                        when {
-                                            !model.available -> model.unavailableReason.ifBlank { "Недоступна" }
-                                            model.usedTokens > 0 -> "${model.providerLabel} · ${model.description} · ${model.usedTokens} токенов сегодня"
-                                            else -> "${model.providerLabel} · ${model.description}"
-                                        },
-                                        color = Muted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(30.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isSelected) Color(0x33E67E51) else Color(0xFF242830)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            when (index) { 0 -> "✦"; 1 -> "↗"; else -> "◈" },
+                                            color = if (isSelected) Orange else Color(0xFF9CA3AF),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                                    ) {
+                                        Text(
+                                            displayName,
+                                            color = if (isSelected) Orange else if (model.available) White else Muted,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                        )
+                                        if (!model.available) {
+                                            Text("Временно недоступна", color = Muted, fontSize = 9.sp)
+                                        }
+                                    }
                                 }
                             },
                             onClick = { onSelectModel(model.id); reasoningMenuOpen = false },
-                            trailingIcon = { if (selectedModelId == model.id) Text("✓", color = Orange) }
+                            trailingIcon = {
+                                if (isSelected) {
+                                    Box(
+                                        Modifier.size(21.dp).clip(CircleShape).background(Color(0x33E67E51)),
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("✓", color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
                         )
                     }
                 }
