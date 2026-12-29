@@ -43,6 +43,12 @@ class MemoryExtractionTests(unittest.TestCase):
         self.assertEqual(old["normalized_key"], new["normalized_key"])
         self.assertNotEqual(old["content"], new["content"])
 
+    def test_extracts_favorite_food_with_feminine_possessive(self):
+        result = extract_memory_candidates("Моя любимая еда — пицца")
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["normalized_key"], "preference:favorite_food")
+        self.assertEqual(result[0]["content"], "Любимая еда: пицца")
+
     def test_extracts_response_style_but_not_ambiguous_likes(self):
         result = extract_memory_candidates("Я предпочитаю короткие ответы")
         self.assertEqual(result[0]["normalized_key"], "preference:response_style")
