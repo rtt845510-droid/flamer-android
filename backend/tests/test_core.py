@@ -7,10 +7,11 @@ from app.core.personality import build_personality_prompt
 
 
 class CoreArchitectureTests(unittest.TestCase):
-    def test_personality_is_provider_independent_and_truthful_about_memory(self):
+    def test_personality_is_provider_independent_and_memory_aware(self):
         prompt = build_personality_prompt()
         self.assertIn("FLAMER", prompt)
-        self.assertIn("не должна имитироваться", prompt)
+        self.assertIn("долгосрочную память", prompt)
+        self.assertIn("Не выдумывай воспоминания", prompt)
 
     def test_context_is_bounded_to_latest_twelve_messages(self):
         history = [
