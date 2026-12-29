@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -19,27 +19,45 @@ logger = logging.getLogger("flamer.ai_core")
 
 APP_NAME = "FLAMER AI Core"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODEL = os.getenv("FLAMER_MODEL", "openai/gpt-oss-120b")
 VISION_MODEL = os.getenv("FLAMER_VISION_MODEL", "qwen/qwen3.8-27b")
 MAX_IMAGE_BYTES = 7 * 1024 * 1024
 STATE_FILE = Path(os.getenv("FLAMER_USAGE_FILE", "/tmp/flamer_usage.json"))
 STATE_LOCK = asyncio.Lock()
 
+MODEL_CATALOG = [
+    {"id": "flamer-groq", "name": "FLAMER Core", "provider": "groq",
+     "description": "Основная модель FLAMER", "supports_images": True},
+    {"id": "nvidia/nemotron-3.5-super-vl:free", "name": "Nemotron 3.5 Super VL",
+     "provider": "openrouter", "description": "Бесплатная мультимодальная модель NVIDIA", "supports_images": True},
+    {"id": "google/gemma-4-26b-a4b-it:free", "name": "Gemma 4 26B",
+     "provider": "openrouter", "description": "Бесплатная мультимодальная модель Google", "supports_images": True},
+    {"id": "google/gemma-4-31b-it:free", "name": "Gemma 4 31B",
+     "provider": "openrouter", "description": "Бесплатная мультимодальная модель Google", "supports_images": True},
+]
+
 def _utc_day():
     return datetime.now(timezone.utc).date().isoformat()
+
+def _empty_usage():
+    return {"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0,
+            "total_tokens": 0, "limits": {}, "limits_updated_at_epoch_ms": None, "models": {}}
 
 def _load_state():
     try:
         data = json.loads(STATE_FILE.read_text())
         if data.get("date") != _utc_day():
-            return {"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "limits": {}, "limits_updated_at_epoch_ms": None}
+            return _empty_usage()
         data.setdefault("limits_updated_at_epoch_ms", None)
         data.setdefault("limits", {})
+        data.setdefault("models", {})
         return data
     except Exception:
-        return {"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "limits": {}, "limits_updated_at_epoch_ms": None}
+        return _empty_usage()
 
 _usage = _load_state()
+_HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0))
 
 def _save_state():
     try:
@@ -58,12 +76,42 @@ def _header_snapshot(headers):
         "tokens_reset": "x-ratelimit-reset-tokens",
         "retry_after": "retry-after",
     }
-    result = {}
-    for key, header in names.items():
-        value = headers.get(header)
-        if value is not None:
-            result[key] = value
+    return {key: headers.get(header) for key, header in names.items() if headers.get(header) is not None}
+
+def _model_usage(model_id):
+    return _usage.setdefault("models", {}).setdefault(model_id, {
+        "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+        "blocked_until_epoch_ms": 0, "blocked_reason": ""
+    })
+
+def _model_catalog_snapshot():
+    now = int(time.time() * 1000)
+    result = []
+    for item in MODEL_CATALOG:
+        provider_ready = bool(os.getenv("GROQ_API_KEY")) if item["provider"] == "groq" else bool(os.getenv("OPENROUTER_API_KEY"))
+        stats = _model_usage(item["id"])
+        blocked_until = int(stats.get("blocked_until_epoch_ms") or 0)
+        if blocked_until <= now:
+            stats["blocked_until_epoch_ms"] = 0
+            stats["blocked_reason"] = ""
+        available = provider_ready and blocked_until <= now
+        reason = "" if available else (
+            "Нужен GROQ_API_KEY на сервере" if item["provider"] == "groq" and not provider_ready else
+            "Нужен OPENROUTER_API_KEY на Render" if item["provider"] == "openrouter" and not provider_ready else
+            stats.get("blocked_reason") or "Временно недоступна"
+        )
+        result.append({**item, "available": available, "unavailable_reason": reason,
+                       "used_tokens_today": int(stats.get("total_tokens") or 0),
+                       "requests_today": int(stats.get("requests") or 0),
+                       "blocked_until_epoch_ms": int(stats.get("blocked_until_epoch_ms") or 0)})
     return result
+
+def _block_model(model_id, reason, until_ms=None):
+    stats = _model_usage(model_id)
+    if until_ms is None:
+        until_ms = int(time.time() * 1000) + 10 * 60 * 1000
+    stats["blocked_until_epoch_ms"] = max(int(stats.get("blocked_until_epoch_ms") or 0), int(until_ms))
+    stats["blocked_reason"] = reason
 
 SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компаньон пользователя.
 Общайся на русском, если пользователь не попросил другой язык.
@@ -92,18 +140,18 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     history: list[HistoryMessage] = Field(default_factory=list, max_length=18)
     reasoning_effort: Literal["low", "medium", "high"] = "low"
+    model_id: str = "flamer-groq"
     image_data: str | None = Field(default=None, max_length=10_000_000)
     image_data_list: list[str] = Field(default_factory=list, max_length=3)
 
 class ChatResponse(BaseModel):
     reply: str
     model: str
-    provider: Literal["groq"] = "groq"
+    provider: str
     usage: dict = {}
     limits: dict = {}
 
-app = FastAPI(title=APP_NAME, version="0.7.0")
-_HTTP_CLIENT = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0))
+app = FastAPI(title=APP_NAME, version="0.8.0")
 
 @app.on_event("shutdown")
 async def close_http_client():
@@ -111,19 +159,24 @@ async def close_http_client():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": APP_NAME, "provider": "groq", "model": MODEL,
-            "vision_model": VISION_MODEL, "configured": bool(os.getenv("GROQ_API_KEY"))}
+    return {"status": "ok", "service": APP_NAME,
+            "groq_configured": bool(os.getenv("GROQ_API_KEY")),
+            "openrouter_configured": bool(os.getenv("OPENROUTER_API_KEY")),
+            "models": len(MODEL_CATALOG)}
+
+@app.get("/v1/models")
+async def models():
+    return {"models": _model_catalog_snapshot()}
 
 @app.get("/v1/limits")
 async def limits():
     async with STATE_LOCK:
         if _usage.get("date") != _utc_day():
-            _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
-                           "limits": {}, "limits_updated_at_epoch_ms": None})
+            _usage.clear()
+            _usage.update(_empty_usage())
             _save_state()
         return {
-            "provider": "groq",
-            "model": MODEL,
+            "provider": "multi-provider",
             "date_utc": _usage["date"],
             "requests_used_by_flamer_today": _usage["requests"],
             "input_tokens_used_by_flamer_today": _usage["input_tokens"],
@@ -131,23 +184,35 @@ async def limits():
             "total_tokens_used_by_flamer_today": _usage["total_tokens"],
             "provider_limits": _usage.get("limits", {}),
             "provider_limits_updated_at_epoch_ms": _usage.get("limits_updated_at_epoch_ms"),
-            "daily_token_remaining": None,
-            "note": "Groq does not expose a universal daily-token-remaining value in these response headers. Usage counts include requests sent through this FLAMER backend only."
+            "models": _model_catalog_snapshot(),
+            "note": "Счётчики показывают использование через FLAMER. Внешние лимиты зависят от провайдера."
         }
 
 @app.post("/v1/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
-    api_key = os.getenv("GROQ_API_KEY")
+    selected = next((item for item in MODEL_CATALOG if item["id"] == request.model_id), None)
+    if not selected:
+        raise HTTPException(status_code=400, detail="Неизвестная модель.")
+    api_key = os.getenv("GROQ_API_KEY") if selected["provider"] == "groq" else os.getenv("OPENROUTER_API_KEY")
     if not api_key:
-        raise HTTPException(status_code=503, detail="AI Core не настроен: на сервере отсутствует GROQ_API_KEY.")
+        raise HTTPException(status_code=503, detail="Провайдер этой модели ещё не подключён на сервере.")
+    async with STATE_LOCK:
+        if _usage.get("date") != _utc_day():
+            _usage.clear()
+            _usage.update(_empty_usage())
+        stats = _model_usage(selected["id"])
+        now_ms = int(time.time() * 1000)
+        if int(stats.get("blocked_until_epoch_ms") or 0) > now_ms:
+            raise HTTPException(status_code=429, detail=stats.get("blocked_reason") or "Эта модель временно недоступна.")
+        stats["blocked_until_epoch_ms"] = 0
+        stats["blocked_reason"] = ""
 
-    message_content = request.message.strip()
-    selected_model = MODEL
     incoming_images = request.image_data_list or ([request.image_data] if request.image_data else [])
     if len(incoming_images) > 3:
         raise HTTPException(status_code=400, detail="Можно прикрепить не больше 3 фото.")
+    content = request.message.strip() or "Подробно проанализируй прикреплённые изображения."
     if incoming_images:
-        content_parts = [{"type": "text", "text": request.message.strip() or "Проанализируй все прикреплённые изображения подробно."}]
+        parts = [{"type": "text", "text": content}]
         for image_data in incoming_images:
             match = re.fullmatch(r"data:(image/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)", image_data)
             if not match:
@@ -159,76 +224,93 @@ async def chat(request: ChatRequest):
                 raise HTTPException(status_code=400, detail="Файл изображения повреждён.")
             if not image_bytes or len(image_bytes) > MAX_IMAGE_BYTES:
                 raise HTTPException(status_code=413, detail="Каждое изображение должно быть не больше 7 МБ.")
-            content_parts.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}})
-        message_content = content_parts
-        selected_model = VISION_MODEL
+            parts.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}})
+        content = parts
 
     chat_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     for item in request.history[-12:]:
         history_text = item.content.strip()
         if history_text:
             chat_messages.append({"role": item.role, "content": history_text[-4000:]})
-    chat_messages.append({"role": "user", "content": message_content})
+    chat_messages.append({"role": "user", "content": content})
 
-    payload = {"model": selected_model,
-        "messages": chat_messages,
-        "reasoning_effort": request.reasoning_effort,
-        "stream": False, "max_completion_tokens": 4096 if request.reasoning_effort == "high" else 3072 if request.reasoning_effort == "medium" else 2048}
+    if selected["provider"] == "groq":
+        selected_model = VISION_MODEL if incoming_images else MODEL
+        endpoint = GROQ_URL
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    else:
+        selected_model = selected["id"]
+        endpoint = OPENROUTER_URL
+        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+                   "HTTP-Referer": "https://flamer-ai-core.onrender.com", "X-Title": "FLAMER"}
+    output_limit = 4096 if request.reasoning_effort == "high" else 3072 if request.reasoning_effort == "medium" else 2048
+    payload = {"model": selected_model, "messages": chat_messages, "stream": False}
+    if selected["provider"] == "groq":
+        payload["max_completion_tokens"] = output_limit
+        payload["reasoning_effort"] = request.reasoning_effort
+    else:
+        payload["max_tokens"] = output_limit
+        payload["reasoning"] = {"effort": request.reasoning_effort}
+
     started = time.perf_counter()
     try:
-        response = await _HTTP_CLIENT.post(GROQ_URL,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}, json=payload)
+        response = await _HTTP_CLIENT.post(endpoint, headers=headers, json=payload)
+        snapshot = _header_snapshot(response.headers)
         async with STATE_LOCK:
-            if _usage.get("date") != _utc_day():
-                _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
-                               "limits": {}, "limits_updated_at_epoch_ms": None})
-            snapshot = _header_snapshot(response.headers)
             if snapshot:
-                _usage["limits"] = snapshot
+                _usage["limits"] = {**_usage.get("limits", {}), selected["id"]: snapshot}
                 _usage["limits_updated_at_epoch_ms"] = int(time.time() * 1000)
+            remaining_tokens = response.headers.get("x-ratelimit-remaining-tokens")
+            if remaining_tokens == "0":
+                tomorrow = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+                _block_model(selected["id"], "У модели закончился лимит токенов до следующего UTC-дня.", int(tomorrow.timestamp() * 1000))
             _save_state()
         response.raise_for_status()
         data = response.json()
     except httpx.TimeoutException:
-        raise HTTPException(status_code=504, detail="Groq не ответил вовремя. Попробуй ещё раз.")
+        raise HTTPException(status_code=504, detail="Модель не ответила вовремя. Попробуй ещё раз.")
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status in (401, 403):
-            detail = "Groq отклонил API-ключ. Проверь GROQ_API_KEY в настройках Render."
+            detail = "Провайдер отклонил API-ключ или доступ к модели."
         elif status == 429:
             retry = exc.response.headers.get("retry-after")
-            reset = exc.response.headers.get("x-ratelimit-reset-requests") or exc.response.headers.get("x-ratelimit-reset-tokens")
-            detail = "Достигнут лимит Groq."
-            if retry: detail += f" Повторная попытка через: {retry}."
-            elif reset: detail += f" Сброс по данным Groq: {reset}."
+            detail = f"Лимит модели исчерпан или провайдер перегружен. Повтори позже{': ' + retry if retry else ' через несколько минут'}."
+            async with STATE_LOCK:
+                _block_model(selected["id"], detail)
+                _save_state()
         elif status == 400:
-            detail = "Groq отклонил запрос. Проверь доступность выбранной модели и формат изображения."
+            detail = "Провайдер отклонил запрос. Проверь формат изображения или доступность модели."
         else:
-            detail = f"Ошибка Groq API ({status}). Попробуй позже."
+            detail = f"Ошибка AI-провайдера ({status}). Попробуй позже."
         raise HTTPException(status_code=502, detail=detail)
     except httpx.RequestError:
-        raise HTTPException(status_code=502, detail="Не удалось связаться с Groq API.")
+        raise HTTPException(status_code=502, detail="Не удалось связаться с AI-провайдером.")
 
     try:
         reply = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
-        raise HTTPException(status_code=502, detail="Groq вернул ответ в неожиданном формате.")
+        raise HTTPException(status_code=502, detail="Провайдер вернул ответ в неожиданном формате.")
+    if isinstance(reply, list):
+        reply = "\n".join(str(part.get("text", "")) for part in reply if isinstance(part, dict))
     if not isinstance(reply, str) or not reply.strip():
-        raise HTTPException(status_code=502, detail="Groq вернул пустой ответ.")
+        raise HTTPException(status_code=502, detail="Провайдер вернул пустой ответ.")
 
     raw_usage = data.get("usage") or {}
     used = {"input_tokens": int(raw_usage.get("prompt_tokens") or 0),
             "output_tokens": int(raw_usage.get("completion_tokens") or 0),
             "total_tokens": int(raw_usage.get("total_tokens") or 0)}
     async with STATE_LOCK:
-        if _usage.get("date") != _utc_day():
-            _usage.update({"date": _utc_day(), "requests": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
-                           "limits": {}, "limits_updated_at_epoch_ms": None})
         _usage["requests"] += 1
-        _usage["input_tokens"] += used["input_tokens"]
-        _usage["output_tokens"] += used["output_tokens"]
-        _usage["total_tokens"] += used["total_tokens"]
+        for key in ("input_tokens", "output_tokens", "total_tokens"):
+            _usage[key] += used[key]
+        model_stats = _model_usage(selected["id"])
+        model_stats["requests"] += 1
+        for key in ("input_tokens", "output_tokens", "total_tokens"):
+            model_stats[key] += used[key]
         _save_state()
-        limits_snapshot = dict(_usage.get("limits", {}))
-    logger.info("Chat completed in %.0f ms (model=%s, tokens=%s)", (time.perf_counter()-started)*1000, selected_model, used["total_tokens"])
-    return ChatResponse(reply=reply.strip(), model=data.get("model", selected_model), usage=used, limits=limits_snapshot)
+        limits_snapshot = dict(_usage.get("limits", {}).get(selected["id"], {}))
+    logger.info("Chat completed in %.0f ms (model=%s, provider=%s, tokens=%s)",
+                (time.perf_counter()-started)*1000, selected_model, selected["provider"], used["total_tokens"])
+    return ChatResponse(reply=reply.strip(), model=selected_model, provider=selected["provider"],
+                        usage=used, limits=limits_snapshot)
