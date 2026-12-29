@@ -231,21 +231,8 @@ async def save_memory_candidates(
 
     for item in candidates:
         key = str(item["normalized_key"])
-        lookup = await client.get(
-            f"{url}/rest/v1/user_memories",
-            params={
-                "select": "id",
-                "user_id": f"eq.{user_id}",
-                "normalized_key": f"eq.{key}",
-                "status": "eq.active",
-                "limit": "1",
-            },
-            headers=headers,
-            timeout=httpx.Timeout(12.0, connect=5.0),
-        )
-        lookup.raise_for_status()
-        existing = lookup.json()
         payload = {
+            "user_id": user_id,
             "category": item["category"],
             "content": item["content"],
             "normalized_key": key,
@@ -254,21 +241,19 @@ async def save_memory_candidates(
             "source": item["source"],
             "status": "active",
         }
-        if existing:
-            response = await client.patch(
-                f"{url}/rest/v1/user_memories",
-                params={"id": f"eq.{existing[0]['id']}", "user_id": f"eq.{user_id}"},
-                headers=_rest_headers(anon_key, access_token, prefer="return=minimal"),
-                json=payload,
-                timeout=httpx.Timeout(12.0, connect=5.0),
-            )
-        else:
-            response = await client.post(
-                f"{url}/rest/v1/user_memories",
-                headers=_rest_headers(anon_key, access_token, prefer="return=minimal"),
-                json={"user_id": user_id, **payload},
-                timeout=httpx.Timeout(12.0, connect=5.0),
-            )
+        # The unique (user_id, normalized_key) index makes this a race-safe upsert.
+        # PostgREST resolves concurrent inserts by updating the conflicting row.
+        response = await client.post(
+            f"{url}/rest/v1/user_memories",
+            params={"on_conflict": "user_id,normalized_key"},
+            headers=_rest_headers(
+                anon_key,
+                access_token,
+                prefer="resolution=merge-duplicates,return=minimal",
+            ),
+            json=payload,
+            timeout=httpx.Timeout(12.0, connect=5.0),
+        )
         response.raise_for_status()
         saved += 1
     return saved
