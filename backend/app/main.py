@@ -14,6 +14,9 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from app.core.groq import GroqRuntime
+from app.core.orchestrator import prepare_turn, resolve_model
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("flamer.ai_core")
 
@@ -148,25 +151,6 @@ def _block_model(model_id, reason, until_ms=None):
     stats["blocked_until_epoch_ms"] = max(int(stats.get("blocked_until_epoch_ms") or 0), int(until_ms))
     stats["blocked_reason"] = reason
 
-SYSTEM_PROMPT = """Ты — FLAMER, персональный ИИ-компаньон пользователя.
-Общайся на русском, если пользователь не попросил другой язык.
-Будь живым, внимательным, умным и прямым собеседником: без канцелярита,
-пустых обещаний и выдуманных фактов. Помогай думать, объяснять, планировать
-и решать задачи. Если не знаешь ответа — честно скажи об этом.
-Если пользователь прикрепил изображение, внимательно изучи именно его:
-описывай только то, что действительно видно, отделяй наблюдения от догадок.
-Не утверждай, что у тебя есть доступ к устройству, файлам, интернету,
-памяти или инструментам, если они не переданы тебе явно.
-Ты получаешь историю текущего диалога в предыдущих сообщениях запроса.
-Учитывай её, сохраняй нить разговора и не проси повторять уже сказанное.
-Между отдельными диалогами постоянной долговременной памяти пока нет.
-
-Когда пишешь или исправляешь код, оформляй его так же аккуратно, как сильный
-современный AI coding assistant: используй Markdown code fences с точным языком,
-сохраняй исходные отступы и структуру, не смешивай пояснения с кодом.
-Код внутри блока должен быть готов к копированию и запуску, без пропусков.
-Не выдумывай API, параметры и результаты запуска."""
-
 class HistoryMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=8000)
@@ -239,9 +223,9 @@ async def chat(request: ChatRequest):
 
     # GPT-OSS is text-only. Image requests use the same Qwen vision model regardless
     # of which GPT-OSS option is selected; Qwen can also be selected directly.
-    selected_model = VISION_MODEL if incoming_images else selected["model"]
-    effective = next((item for item in MODEL_CATALOG if item["model"] == selected_model), selected)
-    usage_model_id = effective["id"]
+    selected_model, usage_model_id = resolve_model(
+        selected, MODEL_CATALOG, VISION_MODEL, bool(incoming_images)
+    )
 
     async with STATE_LOCK:
         if _usage.get("date") != _utc_day():
@@ -270,20 +254,12 @@ async def chat(request: ChatRequest):
             parts.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{encoded}"}})
         content = parts
 
-    chat_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    for item in request.history[-12:]:
-        history_text = item.content.strip()
-        if history_text:
-            chat_messages.append({"role": item.role, "content": history_text[-4000:]})
-    chat_messages.append({"role": "user", "content": content})
+    chat_messages = prepare_turn(request.history, content)
 
     # All catalogue entries use the already configured Groq key.
     endpoint = GROQ_URL
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    output_limit = 4096 if request.reasoning_effort == "high" else 3072 if request.reasoning_effort == "medium" else 2048
-    payload = {"model": selected_model, "messages": chat_messages, "stream": False}
-    payload["max_completion_tokens"] = output_limit
-    payload["reasoning_effort"] = request.reasoning_effort
+    payload = GroqRuntime().build_payload(selected_model, chat_messages, request.reasoning_effort)
 
     started = time.perf_counter()
     try:
@@ -321,13 +297,9 @@ async def chat(request: ChatRequest):
         raise HTTPException(status_code=502, detail="Не удалось связаться с AI-провайдером.")
 
     try:
-        reply = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
+        reply = GroqRuntime().extract_reply(data)
+    except ValueError:
         raise HTTPException(status_code=502, detail="Провайдер вернул ответ в неожиданном формате.")
-    if isinstance(reply, list):
-        reply = "\n".join(str(part.get("text", "")) for part in reply if isinstance(part, dict))
-    if not isinstance(reply, str) or not reply.strip():
-        raise HTTPException(status_code=502, detail="Провайдер вернул пустой ответ.")
 
     raw_usage = data.get("usage") or {}
     used = {"input_tokens": int(raw_usage.get("prompt_tokens") or 0),
