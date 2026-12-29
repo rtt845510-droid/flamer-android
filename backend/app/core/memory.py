@@ -165,7 +165,7 @@ def extract_memory_candidates(message: str) -> list[dict[str, Any]]:
         (
             "preference",
             "preference:favorite_food",
-            r"(?:мо[её]?)\s+любим(?:ая|ое)\s+еда(?:\s+это)?\s*(?:[:—-]\s*)?(.+)$",
+            r"(?:мой|моя|моё|мое)\s+любим(?:ая|ое)\s+еда(?:\s+это)?\s*(?:[:—-]\s*)?(.+)$",
             "Любимая еда: ",
             4,
         ),
@@ -216,6 +216,17 @@ async def save_memory_candidates(
         return 0
     url, anon_key = _config()
     headers = _rest_headers(anon_key, access_token)
+    settings_response = await client.get(
+        f"{url}/rest/v1/memory_settings",
+        params={"select": "memory_enabled", "user_id": f"eq.{user_id}", "limit": "1"},
+        headers=headers,
+        timeout=httpx.Timeout(12.0, connect=5.0),
+    )
+    settings_response.raise_for_status()
+    settings = settings_response.json()
+    if settings and settings[0].get("memory_enabled") is False:
+        return 0
+
     saved = 0
 
     for item in candidates:
@@ -270,5 +281,5 @@ async def save_explicit_memory(
     candidates = extract_memory_candidates(message)
     if not candidates:
         return False
-    await save_memory_candidates(client, access_token, user_id, candidates)
-    return True
+    saved = await save_memory_candidates(client, access_token, user_id, candidates)
+    return saved > 0
