@@ -19,22 +19,21 @@ logger = logging.getLogger("flamer.ai_core")
 
 APP_NAME = "FLAMER AI Core"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODEL = os.getenv("FLAMER_MODEL", "openai/gpt-oss-120b")
 VISION_MODEL = os.getenv("FLAMER_VISION_MODEL", "qwen/qwen3.8-27b")
 MAX_IMAGE_BYTES = 7 * 1024 * 1024
 STATE_FILE = Path(os.getenv("FLAMER_USAGE_FILE", "/tmp/flamer_usage.json"))
 STATE_LOCK = asyncio.Lock()
 
+# Curated chat models only. Image requests use Groq's vision model below.
+# This avoids exposing audio, moderation, enterprise-only or unavailable model IDs.
 MODEL_CATALOG = [
     {"id": "flamer-groq", "name": "FLAMER Core", "provider": "groq",
-     "description": "Основная модель FLAMER", "supports_images": True},
-    {"id": "nvidia/nemotron-3.5-super-vl:free", "name": "Nemotron 3.5 Super VL",
-     "provider": "openrouter", "description": "Бесплатная мультимодальная модель NVIDIA", "supports_images": True},
-    {"id": "google/gemma-4-26b-a4b-it:free", "name": "Gemma 4 26B",
-     "provider": "openrouter", "description": "Бесплатная мультимодальная модель Google", "supports_images": True},
-    {"id": "google/gemma-4-31b-it:free", "name": "Gemma 4 31B",
-     "provider": "openrouter", "description": "Бесплатная мультимодальная модель Google", "supports_images": True},
+     "model": MODEL, "description": "Основная модель FLAMER · GPT-OSS 120B + vision для фото",
+     "supports_images": True},
+    {"id": "groq-gpt-oss-20b", "name": "GPT-OSS 20B", "provider": "groq",
+     "model": "openai/gpt-oss-20b", "description": "Быстрая альтернативная модель · vision для фото",
+     "supports_images": True},
 ]
 
 def _utc_day():
@@ -88,7 +87,7 @@ def _model_catalog_snapshot():
     now = int(time.time() * 1000)
     result = []
     for item in MODEL_CATALOG:
-        provider_ready = bool(os.getenv("GROQ_API_KEY")) if item["provider"] == "groq" else bool(os.getenv("OPENROUTER_API_KEY"))
+        provider_ready = bool(os.getenv("GROQ_API_KEY"))
         stats = _model_usage(item["id"])
         blocked_until = int(stats.get("blocked_until_epoch_ms") or 0)
         if blocked_until <= now:
@@ -96,8 +95,7 @@ def _model_catalog_snapshot():
             stats["blocked_reason"] = ""
         available = provider_ready and blocked_until <= now
         reason = "" if available else (
-            "Нужен GROQ_API_KEY на сервере" if item["provider"] == "groq" and not provider_ready else
-            "Нужен OPENROUTER_API_KEY на Render" if item["provider"] == "openrouter" and not provider_ready else
+            "Нужен GROQ_API_KEY на сервере" if not provider_ready else
             stats.get("blocked_reason") or "Временно недоступна"
         )
         result.append({**item, "available": available, "unavailable_reason": reason,
@@ -161,7 +159,6 @@ async def close_http_client():
 async def health():
     return {"status": "ok", "service": APP_NAME,
             "groq_configured": bool(os.getenv("GROQ_API_KEY")),
-            "openrouter_configured": bool(os.getenv("OPENROUTER_API_KEY")),
             "models": len(MODEL_CATALOG)}
 
 @app.get("/v1/models")
@@ -193,7 +190,7 @@ async def chat(request: ChatRequest):
     selected = next((item for item in MODEL_CATALOG if item["id"] == request.model_id), None)
     if not selected:
         raise HTTPException(status_code=400, detail="Неизвестная модель.")
-    api_key = os.getenv("GROQ_API_KEY") if selected["provider"] == "groq" else os.getenv("OPENROUTER_API_KEY")
+    api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="Провайдер этой модели ещё не подключён на сервере.")
     async with STATE_LOCK:
@@ -234,23 +231,15 @@ async def chat(request: ChatRequest):
             chat_messages.append({"role": item.role, "content": history_text[-4000:]})
     chat_messages.append({"role": "user", "content": content})
 
-    if selected["provider"] == "groq":
-        selected_model = VISION_MODEL if incoming_images else MODEL
-        endpoint = GROQ_URL
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    else:
-        selected_model = selected["id"]
-        endpoint = OPENROUTER_URL
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
-                   "HTTP-Referer": "https://flamer-ai-core.onrender.com", "X-Title": "FLAMER"}
+    # All catalogue entries use the already configured Groq key. For photos,
+    # route through the vision-capable Qwen model; for text, use the chosen model.
+    selected_model = VISION_MODEL if incoming_images else selected["model"]
+    endpoint = GROQ_URL
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     output_limit = 4096 if request.reasoning_effort == "high" else 3072 if request.reasoning_effort == "medium" else 2048
     payload = {"model": selected_model, "messages": chat_messages, "stream": False}
-    if selected["provider"] == "groq":
-        payload["max_completion_tokens"] = output_limit
-        payload["reasoning_effort"] = request.reasoning_effort
-    else:
-        payload["max_tokens"] = output_limit
-        payload["reasoning"] = {"effort": request.reasoning_effort}
+    payload["max_completion_tokens"] = output_limit
+    payload["reasoning_effort"] = request.reasoning_effort
 
     started = time.perf_counter()
     try:
