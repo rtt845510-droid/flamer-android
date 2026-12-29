@@ -24,8 +24,16 @@ jobs:
           gradle-version: "8.13"
       - name: Build debug APK
         run: gradle :app:assembleDebug -PflamerApiBaseUrl=https://flamer-ai-core.onrender.com
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run AI Core unit tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -v
       - name: Validate AI Core Python syntax
-        run: python -m py_compile backend/app/main.py
+        working-directory: backend
+        run: python -m compileall -q app tests
       - name: Validate AI Core Docker image
         run: docker build -t flamer-ai-core-test ./backend
       - name: Upload APK
