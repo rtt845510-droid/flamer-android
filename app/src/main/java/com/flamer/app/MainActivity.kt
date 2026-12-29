@@ -1246,54 +1246,38 @@ private fun FlameBuddy(
                 }
         )
 
-        // Eyes carry every expression. The mascot has no mouth.
+        // Keep the original icon eyes. Animate only soft eyelids over them; no replacement eye artwork and no mouth.
+        val eyeSquintTarget = when {
+            mood in setOf("sleepy", "tired", "rest", "sad") -> 0.62f
+            mood in setOf("happy", "love", "welcome", "celebrate", "success") -> 0.34f
+            mood in setOf("curious", "surprised", "idea", "peek") -> 0.02f
+            thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> 0.22f
+            else -> 0.10f
+        }
+        val eyeSquint by animateFloatAsState(
+            targetValue = eyeSquintTarget,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 150f),
+            label = "eye_squint"
+        )
+        val blinkPulse = if (kotlin.math.sin(phase * 0.5f) > 0.985f) 0.88f else 0f
+        val lidAmount = (eyeSquint + blinkPulse).coerceIn(0f, 0.96f)
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val leftEye = androidx.compose.ui.geometry.Offset(w * 0.415f, h * 0.655f + bob)
-            val rightEye = androidx.compose.ui.geometry.Offset(w * 0.57f, h * 0.655f + bob)
-            val eyeColor = Color(0xFF321A16)
-            val happy = mood in setOf("happy", "excited", "celebrate", "success", "love", "welcome", "laugh")
-            val sad = mood in setOf("sad", "apologize", "tired", "sleepy", "rest")
-            val surprised = mood in setOf("surprised", "curious", "idea", "peek")
-            val thinkingMood = thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching")
-            val blink = (kotlin.math.sin(phase * 0.5f).coerceAtLeast(0f)).let { if (it > 0.985f) 0.72f else 1f }
-            val eyeWidth = w * 0.052f
-            val baseHeight = h * when { surprised -> 0.040f; happy -> 0.020f; sad -> 0.024f; else -> 0.030f }
-            fun drawEye(center: androidx.compose.ui.geometry.Offset, dir: Float) {
-                val tilt = when {
-                    happy -> h * 0.010f
-                    sad -> -h * 0.009f
-                    thinkingMood && dir > 0f -> -h * 0.012f
-                    else -> 0f
+            val face = Color(0xFF0B0D10)
+            val eyeY = h * 0.655f + bob
+            val eyeWidth = w * 0.064f
+            val eyeHeight = h * 0.108f
+            val coverHeight = eyeHeight * lidAmount
+            if (coverHeight > 0.5f) {
+                listOf(w * 0.415f, w * 0.57f).forEach { eyeX ->
+                    drawRoundRect(
+                        color = face,
+                        topLeft = androidx.compose.ui.geometry.Offset(eyeX - eyeWidth / 2f, eyeY - eyeHeight / 2f),
+                        size = androidx.compose.ui.geometry.Size(eyeWidth, coverHeight),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(eyeWidth * 0.45f, eyeWidth * 0.45f)
+                    )
                 }
-                val eye = Path().apply {
-                    moveTo(center.x - eyeWidth, center.y + tilt)
-                    quadraticTo(center.x, center.y - baseHeight * blink, center.x + eyeWidth, center.y - tilt)
-                    quadraticTo(center.x, center.y + baseHeight * 0.72f * blink, center.x - eyeWidth, center.y + tilt)
-                    close()
-                }
-                drawPath(eye, eyeColor)
-                if (surprised || thinkingMood || mood in setOf("excited", "curious")) {
-                    val pupilShift = if (thinkingMood) dir * eyeWidth * 0.28f else 0f
-                    drawCircle(Color(0xFFFFD99A), w * 0.006f,
-                        androidx.compose.ui.geometry.Offset(center.x + pupilShift - eyeWidth * 0.18f, center.y - baseHeight * 0.25f))
-                }
-            }
-            drawEye(leftEye, -1f)
-            drawEye(rightEye, 1f)
-            if (happy || sad || surprised || thinkingMood) {
-                val browY = when { happy -> -h * 0.047f; sad -> -h * 0.035f; surprised -> -h * 0.062f; else -> -h * 0.052f }
-                val leftBrow = Path().apply {
-                    moveTo(leftEye.x - w * 0.038f, leftEye.y + browY + if (sad) h * 0.012f else 0f)
-                    quadraticTo(leftEye.x, leftEye.y + browY - h * 0.012f, leftEye.x + w * 0.038f, leftEye.y + browY)
-                }
-                val rightBrow = Path().apply {
-                    moveTo(rightEye.x - w * 0.038f, rightEye.y + browY)
-                    quadraticTo(rightEye.x, rightEye.y + browY - h * 0.012f, rightEye.x + w * 0.038f, rightEye.y + browY + if (sad) h * 0.012f else 0f)
-                }
-                drawPath(leftBrow, eyeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.013f, cap = StrokeCap.Round))
-                drawPath(rightBrow, eyeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.013f, cap = StrokeCap.Round))
             }
         }
     }
