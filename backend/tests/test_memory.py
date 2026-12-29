@@ -1,6 +1,13 @@
 import unittest
+from unittest.mock import patch
 
-from app.core.memory import extract_explicit_memory, extract_memory_candidates
+import httpx
+
+from app.core.memory import (
+    extract_explicit_memory,
+    extract_memory_candidates,
+    save_memory_candidates,
+)
 
 
 class MemoryExtractionTests(unittest.TestCase):
@@ -57,3 +64,35 @@ class MemoryExtractionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MemoryUpsertTests(unittest.IsolatedAsyncioTestCase):
+    async def test_save_uses_atomic_conflict_upsert(self):
+        requests = []
+
+        async def handler(request):
+            requests.append(request)
+            if request.url.path.endswith("/memory_settings"):
+                return httpx.Response(200, json=[])
+            if request.url.path.endswith("/user_memories"):
+                return httpx.Response(201)
+            return httpx.Response(404)
+
+        candidate = extract_memory_candidates("Мой любимый цвет — оранжевый")
+        with patch("app.core.memory._config", return_value=("https://supabase.test", "anon-key")):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                saved = await save_memory_candidates(client, "user-token", "user-123", candidate)
+
+        self.assertEqual(saved, 1)
+        upsert = next(request for request in requests if request.url.path.endswith("/user_memories"))
+        self.assertEqual(upsert.method, "POST")
+        self.assertEqual(
+            upsert.url.params.get("on_conflict"),
+            "user_id,normalized_key",
+        )
+        self.assertIn("resolution=merge-duplicates", upsert.headers.get("prefer", ""))
+        self.assertEqual(upsert.headers.get("authorization"), "Bearer user-token")
+        self.assertEqual(upsert.headers.get("apikey"), "anon-key")
+        payload = __import__("json").loads(upsert.content)
+        self.assertEqual(payload["user_id"], "user-123")
+        self.assertEqual(payload["normalized_key"], "preference:favorite_color")
