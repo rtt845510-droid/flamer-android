@@ -1200,22 +1200,6 @@ private fun FlameBuddy(
             }
         }
 
-        Image(
-            painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
-            contentDescription = "Огонёк FLAMER",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxWidth(0.82f)
-                .fillMaxHeight(0.86f)
-                .align(Alignment.Center)
-                .graphicsLayer {
-                    translationY = bob
-                    val pulse = 1f + wave * if (thinking) 0.006f else 0.012f
-                    scaleX = pulse
-                    scaleY = pulse
-                }
-        )
-
         // Integrated flame extensions: short, tapered continuations of the mascot silhouette.
         // No separate palms, fingers, joints or mechanical-looking limbs.
         Canvas(Modifier.fillMaxSize()) {
@@ -1245,6 +1229,22 @@ private fun FlameBuddy(
             drawFlameExtension(-1f, leftRaise, wave * 0.55f)
             drawFlameExtension(1f, rightRaise, wave2 * 0.55f)
         }
+
+        Image(
+            painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
+            contentDescription = "Огонёк FLAMER",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .fillMaxHeight(0.86f)
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    translationY = bob
+                    val pulse = 1f + wave * if (thinking) 0.006f else 0.012f
+                    scaleX = pulse
+                    scaleY = pulse
+                }
+        )
 
         // Eyes carry every expression. The mascot has no mouth.
         Canvas(Modifier.fillMaxSize()) {
