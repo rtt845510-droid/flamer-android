@@ -101,7 +101,7 @@ async def load_memory_context(
             "user_id": f"eq.{user_id}",
             "status": "eq.active",
             "order": "importance.desc,updated_at.desc",
-            "limit": "12",
+            "limit": "20",
         },
         headers=_rest_headers(anon_key, access_token),
         timeout=httpx.Timeout(12.0, connect=5.0),
@@ -120,13 +120,14 @@ async def load_memory_context(
         return ""
     return (
         "Долгосрочная память FLAMER о пользователе. Используй её только когда она "
-        "уместна; не выдумывай факты и не перечисляй память без необходимости.\n"
-        + "\n".join(lines)
+        "уместна; не выдумывай факты. Если новый факт противоречит сохранённому, "
+        "считай новое прямое сообщение пользователя более актуальным. Не перечисляй "
+        "память без необходимости.\n" + "\n".join(lines)
     )
 
 
 def extract_explicit_memory(message: str) -> str | None:
-    """Only save content the user explicitly asks FLAMER to remember."""
+    """Extract content only when the user explicitly asks FLAMER to remember it."""
     match = re.search(
         r"(?:\bзапомни(?:\s+мне)?\s*(?:,?\s*(?:что|:))?|\bremember(?:\s+that)?\s*[:,]?)\s*(.{8,500})$",
         message.strip(),
@@ -138,28 +139,136 @@ def extract_explicit_memory(message: str) -> str | None:
     return content if len(content) >= 8 else None
 
 
+def _clean_fact(value: str) -> str:
+    return re.sub(r"\s+", " ", value).strip(" .,!?:;—-\n\t")[:300]
+
+
+def extract_memory_candidates(message: str) -> list[dict[str, Any]]:
+    """Extract explicit memories and a small allow-list of clearly stated stable facts.
+
+    This intentionally avoids broad semantic guessing. New automatic patterns must
+    be backed by tests and should represent durable, directly stated information.
+    """
+    raw = message.strip()
+    explicit = extract_explicit_memory(raw)
+    source_text = explicit or raw
+    candidates: list[dict[str, Any]] = []
+
+    patterns = [
+        (
+            "preference",
+            "preference:favorite_color",
+            r"(?:мой|моя|мо[её])\s+любим(?:ый|ая|ое)\s+цвет(?:\s+это)?\s*(?:[:—-]\s*)?(.+)$",
+            "Любимый цвет: ",
+            5,
+        ),
+        (
+            "preference",
+            "preference:favorite_food",
+            r"(?:мо[её]?)\s+любим(?:ая|ое)\s+еда(?:\s+это)?\s*(?:[:—-]\s*)?(.+)$",
+            "Любимая еда: ",
+            4,
+        ),
+        (
+            "preference",
+            "preference:response_style",
+            r"(?:я\s+)?предпочитаю\s+(короткие|подробные|лаконичные)\s+ответы",
+            "Предпочтительный стиль ответов: ",
+            4,
+        ),
+    ]
+
+    for category, key, pattern, prefix, importance in patterns:
+        match = re.search(pattern, source_text, flags=re.IGNORECASE)
+        if match:
+            value = _clean_fact(match.group(1))
+            if value:
+                candidates.append({
+                    "category": category,
+                    "normalized_key": key,
+                    "content": prefix + value,
+                    "importance": importance,
+                    "confidence": 1.0,
+                    "source": "explicit_user_request" if explicit else "direct_statement",
+                })
+                return candidates
+
+    if explicit:
+        content = _clean_fact(explicit)
+        if content:
+            digest = hashlib.sha256(content.casefold().encode("utf-8")).hexdigest()
+            candidates.append({
+                "category": "explicit",
+                "normalized_key": "explicit:" + digest,
+                "content": content,
+                "importance": 5,
+                "confidence": 1.0,
+                "source": "explicit_user_request",
+            })
+    return candidates
+
+
+async def save_memory_candidates(
+    client: httpx.AsyncClient, access_token: str, user_id: str, candidates: list[dict[str, Any]]
+) -> int:
+    """Upsert extracted facts by stable normalized_key, scoped to the verified user."""
+    if not candidates:
+        return 0
+    url, anon_key = _config()
+    headers = _rest_headers(anon_key, access_token)
+    saved = 0
+
+    for item in candidates:
+        key = str(item["normalized_key"])
+        lookup = await client.get(
+            f"{url}/rest/v1/user_memories",
+            params={
+                "select": "id",
+                "user_id": f"eq.{user_id}",
+                "normalized_key": f"eq.{key}",
+                "status": "eq.active",
+                "limit": "1",
+            },
+            headers=headers,
+            timeout=httpx.Timeout(12.0, connect=5.0),
+        )
+        lookup.raise_for_status()
+        existing = lookup.json()
+        payload = {
+            "category": item["category"],
+            "content": item["content"],
+            "normalized_key": key,
+            "confidence": item["confidence"],
+            "importance": item["importance"],
+            "source": item["source"],
+            "status": "active",
+        }
+        if existing:
+            response = await client.patch(
+                f"{url}/rest/v1/user_memories",
+                params={"id": f"eq.{existing[0]['id']}", "user_id": f"eq.{user_id}"},
+                headers=_rest_headers(anon_key, access_token, prefer="return=minimal"),
+                json=payload,
+                timeout=httpx.Timeout(12.0, connect=5.0),
+            )
+        else:
+            response = await client.post(
+                f"{url}/rest/v1/user_memories",
+                headers=_rest_headers(anon_key, access_token, prefer="return=minimal"),
+                json={"user_id": user_id, **payload},
+                timeout=httpx.Timeout(12.0, connect=5.0),
+            )
+        response.raise_for_status()
+        saved += 1
+    return saved
+
+
 async def save_explicit_memory(
     client: httpx.AsyncClient, access_token: str, user_id: str, message: str
 ) -> bool:
-    content = extract_explicit_memory(message)
-    if not content:
+    """Backward-compatible wrapper; now also captures safe direct preferences."""
+    candidates = extract_memory_candidates(message)
+    if not candidates:
         return False
-    url, anon_key = _config()
-    normalized = hashlib.sha256(content.casefold().encode("utf-8")).hexdigest()
-    response = await client.post(
-        f"{url}/rest/v1/user_memories",
-        headers=_rest_headers(anon_key, access_token, prefer="return=minimal"),
-        json={
-            "user_id": user_id,
-            "category": "explicit",
-            "content": content,
-            "normalized_key": normalized,
-            "confidence": 1.0,
-            "importance": 5,
-            "source": "explicit_user_request",
-            "status": "active",
-        },
-        timeout=httpx.Timeout(12.0, connect=5.0),
-    )
-    response.raise_for_status()
+    await save_memory_candidates(client, access_token, user_id, candidates)
     return True
