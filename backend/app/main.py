@@ -35,6 +35,10 @@ MODEL_CATALOG = [
      "provider": "openrouter", "description": "Бесплатная мультимодальная модель Google", "supports_images": True},
     {"id": "google/gemma-4-31b-it:free", "name": "Gemma 4 31B",
      "provider": "openrouter", "description": "Бесплатная мультимодальная модель Google", "supports_images": True},
+    {"id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "name": "Nemotron Nano Omni",
+     "provider": "openrouter", "description": "Бесплатная мультимодальная модель NVIDIA: текст, фото и видео", "supports_images": True},
+    {"id": "openrouter/free", "name": "Auto Free Vision",
+     "provider": "openrouter", "description": "Автоматически выбирает доступную бесплатную модель с поддержкой фото", "supports_images": True},
 ]
 
 def _utc_day():
