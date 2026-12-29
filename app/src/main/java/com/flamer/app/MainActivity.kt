@@ -167,9 +167,9 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
     LaunchedEffect(Unit) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 1650, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 2450, easing = CubicBezierEasing(0.22f, 0.72f, 0.24f, 1f))
         )
-        kotlinx.coroutines.delay(300L)
+        kotlinx.coroutines.delay(220L)
         onFinished()
     }
 
@@ -182,7 +182,7 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
                 .wrapContentWidth()
                 .graphicsLayer {
                     val move = ((progress.value - 0.48f) / 0.52f).coerceIn(0f, 1f)
-                    translationX = -22f * move * density
+                    translationX = -12f * move * density
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp)
@@ -191,9 +191,9 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
                 painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
                 contentDescription = "Огонёк FLAMER",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(92.dp).graphicsLayer {
+                modifier = Modifier.size(88.dp).graphicsLayer {
                     val rise = (progress.value / 0.62f).coerceIn(0f, 1f)
-                    translationY = 148f * (1f - FastOutSlowInEasing.transform(rise)) * density
+                    translationY = 78f * (1f - CubicBezierEasing(0.22f, 0.72f, 0.24f, 1f).transform(rise)) * density
                 }
             )
             Box(
@@ -212,7 +212,7 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
                 modifier = Modifier.graphicsLayer {
                     val reveal = ((progress.value - 0.68f) / 0.32f).coerceIn(0f, 1f)
                     alpha = reveal
-                    translationX = 12f * (1f - FastOutSlowInEasing.transform(reveal)) * density
+                    translationX = 7f * (1f - CubicBezierEasing(0.22f, 0.72f, 0.24f, 1f).transform(reveal)) * density
                 }
             ) {
                 Text(
