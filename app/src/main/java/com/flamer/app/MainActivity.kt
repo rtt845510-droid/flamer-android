@@ -167,9 +167,12 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
     LaunchedEffect(Unit) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 1650, easing = FastOutSlowInEasing)
+            animationSpec = tween(
+                durationMillis = 2450,
+                easing = CubicBezierEasing(0.22f, 0.72f, 0.24f, 1f)
+            )
         )
-        kotlinx.coroutines.delay(300L)
+        kotlinx.coroutines.delay(220L)
         onFinished()
     }
 
@@ -182,7 +185,7 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
                 .wrapContentWidth()
                 .graphicsLayer {
                     val move = ((progress.value - 0.48f) / 0.52f).coerceIn(0f, 1f)
-                    translationX = -22f * move * density
+                    translationX = -10f * move * density
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp)
@@ -193,7 +196,7 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(92.dp).graphicsLayer {
                     val rise = (progress.value / 0.62f).coerceIn(0f, 1f)
-                    translationY = 148f * (1f - FastOutSlowInEasing.transform(rise)) * density
+                    translationY = 88f * (1f - CubicBezierEasing(0.22f, 0.72f, 0.24f, 1f).transform(rise)) * density
                 }
             )
             Box(
