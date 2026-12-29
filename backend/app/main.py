@@ -19,20 +19,24 @@ logger = logging.getLogger("flamer.ai_core")
 
 APP_NAME = "FLAMER AI Core"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 MODEL = os.getenv("FLAMER_MODEL", "openai/gpt-oss-120b")
 VISION_MODEL = os.getenv("FLAMER_VISION_MODEL", "qwen/qwen3.8-27b")
 MAX_IMAGE_BYTES = 7 * 1024 * 1024
 STATE_FILE = Path(os.getenv("FLAMER_USAGE_FILE", "/tmp/flamer_usage.json"))
 STATE_LOCK = asyncio.Lock()
 
-# Curated chat models only. Image requests use Groq's vision model below.
-# This avoids exposing audio, moderation, enterprise-only or unavailable model IDs.
+# Curated models available on Groq's Free tier. GPT-OSS is text-only;
+# photo requests selected under either GPT-OSS option are routed through Qwen Vision.
 MODEL_CATALOG = [
     {"id": "flamer-groq", "name": "FLAMER Core", "provider": "groq",
-     "model": MODEL, "description": "Основная модель FLAMER · GPT-OSS 120B + vision для фото",
+     "model": MODEL, "description": "GPT-OSS 120B · фото через Qwen Vision",
      "supports_images": True},
     {"id": "groq-gpt-oss-20b", "name": "GPT-OSS 20B", "provider": "groq",
-     "model": "openai/gpt-oss-20b", "description": "Быстрая альтернативная модель · vision для фото",
+     "model": "openai/gpt-oss-20b", "description": "Быстрее для повседневных задач · фото через Qwen Vision",
+     "supports_images": True},
+    {"id": "groq-qwen3.8-27b", "name": "Qwen 3.8 27B", "provider": "groq",
+     "model": "qwen/qwen3.8-27b", "description": "Мультимодальная модель · текст и фото",
      "supports_images": True},
 ]
 
@@ -208,7 +212,7 @@ async def limits():
             _usage.update(_empty_usage())
             _save_state()
         return {
-            "provider": "multi-provider",
+            "provider": "groq",
             "date_utc": _usage["date"],
             "requests_used_by_flamer_today": _usage["requests"],
             "input_tokens_used_by_flamer_today": _usage["input_tokens"],
@@ -228,20 +232,27 @@ async def chat(request: ChatRequest):
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="Провайдер этой модели ещё не подключён на сервере.")
+
+    incoming_images = request.image_data_list or ([request.image_data] if request.image_data else [])
+    if len(incoming_images) > 3:
+        raise HTTPException(status_code=400, detail="Можно прикрепить не больше 3 фото.")
+
+    # GPT-OSS is text-only. Image requests use the same Qwen vision model regardless
+    # of which GPT-OSS option is selected; Qwen can also be selected directly.
+    selected_model = VISION_MODEL if incoming_images else selected["model"]
+    effective = next((item for item in MODEL_CATALOG if item["model"] == selected_model), selected)
+    usage_model_id = effective["id"]
+
     async with STATE_LOCK:
         if _usage.get("date") != _utc_day():
             _usage.clear()
             _usage.update(_empty_usage())
-        stats = _model_usage(selected["id"])
+        stats = _model_usage(usage_model_id)
         now_ms = int(time.time() * 1000)
         if int(stats.get("blocked_until_epoch_ms") or 0) > now_ms:
             raise HTTPException(status_code=429, detail=stats.get("blocked_reason") or "Эта модель временно недоступна.")
         stats["blocked_until_epoch_ms"] = 0
         stats["blocked_reason"] = ""
-
-    incoming_images = request.image_data_list or ([request.image_data] if request.image_data else [])
-    if len(incoming_images) > 3:
-        raise HTTPException(status_code=400, detail="Можно прикрепить не больше 3 фото.")
     content = request.message.strip() or "Подробно проанализируй прикреплённые изображения."
     if incoming_images:
         parts = [{"type": "text", "text": content}]
@@ -266,9 +277,7 @@ async def chat(request: ChatRequest):
             chat_messages.append({"role": item.role, "content": history_text[-4000:]})
     chat_messages.append({"role": "user", "content": content})
 
-    # All catalogue entries use the already configured Groq key. For photos,
-    # route through the vision-capable Qwen model; for text, use the chosen model.
-    selected_model = VISION_MODEL if incoming_images else selected["model"]
+    # All catalogue entries use the already configured Groq key.
     endpoint = GROQ_URL
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     output_limit = 4096 if request.reasoning_effort == "high" else 3072 if request.reasoning_effort == "medium" else 2048
@@ -282,12 +291,12 @@ async def chat(request: ChatRequest):
         snapshot = _header_snapshot(response.headers)
         async with STATE_LOCK:
             if snapshot:
-                _usage["limits"] = {**_usage.get("limits", {}), selected["id"]: snapshot}
+                _usage["limits"] = {**_usage.get("limits", {}), usage_model_id: snapshot}
                 _usage["limits_updated_at_epoch_ms"] = int(time.time() * 1000)
             remaining_tokens = response.headers.get("x-ratelimit-remaining-tokens")
             if remaining_tokens == "0":
                 tomorrow = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
-                _block_model(selected["id"], "У модели закончился лимит токенов до следующего UTC-дня.", int(tomorrow.timestamp() * 1000))
+                _block_model(usage_model_id, "У модели закончился лимит токенов до следующего UTC-дня.", int(tomorrow.timestamp() * 1000))
             _save_state()
         response.raise_for_status()
         data = response.json()
@@ -301,7 +310,7 @@ async def chat(request: ChatRequest):
             retry = exc.response.headers.get("retry-after")
             detail = f"Лимит модели исчерпан или провайдер перегружен. Повтори позже{': ' + retry if retry else ' через несколько минут'}."
             async with STATE_LOCK:
-                _block_model(selected["id"], detail)
+                _block_model(usage_model_id, detail)
                 _save_state()
         elif status == 400:
             detail = "Провайдер отклонил запрос. Проверь формат изображения или доступность модели."
@@ -328,12 +337,12 @@ async def chat(request: ChatRequest):
         _usage["requests"] += 1
         for key in ("input_tokens", "output_tokens", "total_tokens"):
             _usage[key] += used[key]
-        model_stats = _model_usage(selected["id"])
+        model_stats = _model_usage(usage_model_id)
         model_stats["requests"] += 1
         for key in ("input_tokens", "output_tokens", "total_tokens"):
             model_stats[key] += used[key]
         _save_state()
-        limits_snapshot = dict(_usage.get("limits", {}).get(selected["id"], {}))
+        limits_snapshot = dict(_usage.get("limits", {}).get(usage_model_id, {}))
     logger.info("Chat completed in %.0f ms (model=%s, provider=%s, tokens=%s)",
                 (time.perf_counter()-started)*1000, selected_model, selected["provider"], used["total_tokens"])
     return ChatResponse(reply=reply.strip(), model=selected_model, provider=selected["provider"],
