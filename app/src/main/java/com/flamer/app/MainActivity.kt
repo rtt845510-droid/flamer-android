@@ -1124,11 +1124,10 @@ private fun FlameBuddy(
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when {
-                    thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> 3600
-                    mood in setOf("excited", "happy", "love", "celebrate", "success", "binky", "dance") -> 1700
-                    mood in setOf("rest", "sleepy", "tired") -> 6500
-                    mood in setOf("curious", "peek", "look", "surprised", "alert") -> 2300
-                    else -> 4300
+                    thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> 3000
+                    mood in setOf("excited", "happy", "love", "celebrate", "success", "binky", "dance", "wave") -> 1550
+                    mood in setOf("rest", "sleepy", "tired") -> 5600
+                    else -> 3400
                 },
                 easing = LinearEasing
             ),
@@ -1137,29 +1136,33 @@ private fun FlameBuddy(
         label = "body_phase"
     )
     val wave = kotlin.math.sin(phase).toFloat()
-    val wave2 = kotlin.math.sin(phase * 1.65f + 0.7f).toFloat()
-    val leftPose by animateFloatAsState(
-        targetValue = when (mood) {
-            "wave", "greeting", "goodbye" -> -0.22f
-            "celebrate", "success", "excited", "happy", "welcome" -> -0.15f
-            "thinking", "thinking_hard", "curious", "idea" -> -0.04f
-            "sad", "apologize", "tired" -> 0.10f
-            else -> 0.02f
-        },
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 115f),
-        label = "left_arm_pose"
+    val wave2 = kotlin.math.sin(phase * 1.37f + 1.1f).toFloat()
+
+    val leftRaiseTarget = when (mood) {
+        "celebrate", "success", "excited", "happy", "welcome", "dance" -> 0.22f
+        "thinking", "thinking_hard", "curious", "idea" -> 0.12f
+        "sad", "apologize", "tired", "sleepy" -> -0.07f
+        "wave", "greeting", "goodbye" -> 0.06f
+        else -> 0.035f
+    }
+    val rightRaiseTarget = when (mood) {
+        "wave", "greeting", "goodbye" -> 0.36f
+        "celebrate", "success", "excited", "happy", "welcome", "dance" -> 0.22f
+        "thinking", "thinking_hard", "curious", "idea" -> 0.015f
+        "sad", "apologize", "tired", "sleepy" -> -0.07f
+        else -> 0.035f
+    }
+    val leftRaise by animateFloatAsState(
+        targetValue = leftRaiseTarget,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 145f),
+        label = "left_arm_raise"
     )
-    val rightPose by animateFloatAsState(
-        targetValue = when (mood) {
-            "wave", "greeting", "goodbye" -> -0.32f
-            "celebrate", "success", "excited", "happy", "welcome", "dance" -> -0.16f
-            "thinking", "thinking_hard", "curious", "idea" -> 0.10f
-            "sad", "apologize", "tired" -> 0.12f
-            else -> 0.02f
-        },
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 115f),
-        label = "right_arm_pose"
+    val rightRaise by animateFloatAsState(
+        targetValue = rightRaiseTarget,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 145f),
+        label = "right_arm_raise"
     )
+
     val bounce = when (mood) {
         "binky", "celebrate", "celebration", "success" -> 5f
         "bounce", "surprised", "excited", "happy", "laugh" -> 3.5f
@@ -1171,110 +1174,12 @@ private fun FlameBuddy(
         "happy", "excited", "love", "celebrate", "success", "binky",
         "dance", "playful", "welcome", "greeting", "wave", "laugh"
     )
+
     Box(modifier) {
+        // Ambient details stay behind the mascot.
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val shoulderY = h * 0.61f + bob
-            val leftShoulder = androidx.compose.ui.geometry.Offset(w * 0.25f, shoulderY)
-            val rightShoulder = androidx.compose.ui.geometry.Offset(w * 0.75f, shoulderY)
-            val leftHand = androidx.compose.ui.geometry.Offset(
-                w * (0.10f + leftPose + wave * 0.012f),
-                h * (0.66f + leftPose * 0.72f) + bob
-            )
-            val rightHand = androidx.compose.ui.geometry.Offset(
-                w * (0.90f - rightPose - wave2 * 0.012f),
-                h * (0.66f + rightPose * 0.72f) + bob
-            )
-            // Bent, readable fire arms: rounded upper arm + forearm + small mitten-like hand.
-            // Drawn behind the mascot so each arm visibly grows out of its side rather than floating like a wing.
-            fun drawFireArm(side: Float, pose: Float, sway: Float) {
-                val dir = if (side < 0f) -1f else 1f
-                val shoulder = androidx.compose.ui.geometry.Offset(w * (if (dir < 0f) 0.285f else 0.715f), h * 0.615f + bob)
-                val elbow = androidx.compose.ui.geometry.Offset(
-                    w * (0.285f + dir * 0.105f),
-                    h * (0.685f + pose * 0.10f) + bob
-                )
-                val wrist = androidx.compose.ui.geometry.Offset(
-                    w * (0.285f + dir * (0.155f + sway * 0.008f)),
-                    h * (0.625f + pose * 0.18f + sway * 0.008f) + bob
-                )
-                val armPath = Path().apply {
-                    moveTo(shoulder.x, shoulder.y)
-                    cubicTo(
-                        shoulder.x + dir * w * 0.045f, shoulder.y + h * 0.075f,
-                        elbow.x - dir * w * 0.025f, elbow.y - h * 0.015f,
-                        elbow.x, elbow.y
-                    )
-                    quadraticTo(
-                        elbow.x + dir * w * 0.035f, elbow.y - h * 0.035f,
-                        wrist.x, wrist.y
-                    )
-                }
-                val armStroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = w * 0.052f,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
-                drawPath(armPath, color = Color(0xFFB83B25), style = armStroke)
-                drawPath(
-                    armPath,
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0xFFFFB65F), Color(0xFFF4772E), Color(0xFFE6532D)),
-                        start = shoulder,
-                        end = wrist
-                    ),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = w * 0.040f,
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-                drawPath(
-                    armPath,
-                    color = Color(0xFFFFD99A).copy(alpha = 0.62f),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = w * 0.009f,
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-
-                // A compact rounded palm with three soft fingertips — no spikes or feather-like tips.
-                val palm = androidx.compose.ui.geometry.Offset(
-                    wrist.x + dir * w * 0.012f,
-                    wrist.y - h * 0.004f
-                )
-                val palmRadius = w * 0.026f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFFFC16F), Color(0xFFF4772E), Color(0xFFD94325)),
-                        center = palm,
-                        radius = palmRadius * 1.8f
-                    ),
-                    radius = palmRadius,
-                    center = palm
-                )
-                val fingertipRadius = w * 0.012f
-                listOf(-1f, 0f, 1f).forEach { finger ->
-                    drawCircle(
-                        color = if (finger == 0f) Color(0xFFFFB65F) else Color(0xFFF4772E),
-                        radius = fingertipRadius,
-                        center = androidx.compose.ui.geometry.Offset(
-                            palm.x + dir * palmRadius * 0.72f,
-                            palm.y + finger * palmRadius * 0.72f
-                        )
-                    )
-                }
-                drawCircle(
-                    color = Color(0xFFFFD99A).copy(alpha = 0.78f),
-                    radius = w * 0.006f,
-                    center = androidx.compose.ui.geometry.Offset(palm.x - dir * w * 0.008f, palm.y - w * 0.009f)
-                )
-            }
-            drawFireArm(-1f, leftPose, wave)
-            drawFireArm(1f, rightPose, wave2)
-
             if (accentVisible) {
                 val sparkleAlpha = (0.55f + wave * 0.25f).coerceIn(0.2f, 0.9f)
                 val sparkleColor = Color(0xFFFFC078).copy(alpha = sparkleAlpha)
@@ -1296,6 +1201,7 @@ private fun FlameBuddy(
                 }
             }
         }
+
         Image(
             painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
             contentDescription = "Огонёк FLAMER",
@@ -1311,6 +1217,117 @@ private fun FlameBuddy(
                     scaleY = pulse
                 }
         )
+
+        // Arms are deliberately rendered above the mascot image. In the previous
+        // version the image covered most of both arms, making them look unequal.
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            fun drawFireArm(dir: Float, raise: Float, sway: Float) {
+                // Both sides use exactly the same geometry mirrored around the centre.
+                val shoulder = androidx.compose.ui.geometry.Offset(
+                    w * (0.5f + dir * 0.205f),
+                    h * 0.625f + bob
+                )
+                val elbow = androidx.compose.ui.geometry.Offset(
+                    w * (0.5f + dir * 0.315f),
+                    h * (0.69f - raise * 0.22f + sway * 0.025f) + bob
+                )
+                val wrist = androidx.compose.ui.geometry.Offset(
+                    w * (0.5f + dir * (0.405f + sway * 0.018f)),
+                    h * (0.64f - raise * 0.68f + sway * 0.07f) + bob
+                )
+
+                val armPath = Path().apply {
+                    moveTo(shoulder.x, shoulder.y)
+                    cubicTo(
+                        shoulder.x + dir * w * 0.025f, shoulder.y + h * 0.075f,
+                        elbow.x - dir * w * 0.045f, elbow.y - h * 0.035f,
+                        elbow.x, elbow.y
+                    )
+                    quadraticTo(
+                        elbow.x + dir * w * 0.062f, wrist.y + h * 0.045f,
+                        wrist.x, wrist.y
+                    )
+                }
+
+                drawPath(
+                    armPath,
+                    color = Color(0xFF9E3024),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = w * 0.067f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+                drawPath(
+                    armPath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFFFFC16F), Color(0xFFF4772E), Color(0xFFE6532D)),
+                        start = shoulder,
+                        end = wrist
+                    ),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = w * 0.049f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+                drawPath(
+                    armPath,
+                    color = Color(0xFFFFD99A).copy(alpha = 0.72f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = w * 0.009f,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+
+                // A compact rounded flame mitten, attached directly to the wrist.
+                val palm = androidx.compose.ui.geometry.Offset(
+                    wrist.x + dir * w * 0.012f,
+                    wrist.y - h * 0.002f
+                )
+                val radius = w * 0.034f
+                drawCircle(
+                    color = Color(0xFF9E3024),
+                    radius = radius * 1.18f,
+                    center = palm
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFC978), Color(0xFFF4772E), Color(0xFFD94325)),
+                        center = palm - androidx.compose.ui.geometry.Offset(dir * radius * 0.2f, radius * 0.2f),
+                        radius = radius * 1.55f
+                    ),
+                    radius = radius,
+                    center = palm
+                )
+                drawCircle(
+                    color = Color(0xFFF4772E),
+                    radius = radius * 0.42f,
+                    center = androidx.compose.ui.geometry.Offset(
+                        palm.x + dir * radius * 0.68f,
+                        palm.y + radius * 0.08f
+                    )
+                )
+                drawCircle(
+                    color = Color(0xFFFFD99A).copy(alpha = 0.82f),
+                    radius = radius * 0.14f,
+                    center = androidx.compose.ui.geometry.Offset(
+                        palm.x - dir * radius * 0.28f,
+                        palm.y - radius * 0.34f
+                    )
+                )
+            }
+
+            // Idle motion is intentionally visible; gestures add a larger lift.
+            drawFireArm(-1f, leftRaise, wave)
+            drawFireArm(1f, rightRaise, wave2)
+        }
+
+        // Expressive face remains the topmost layer.
         Canvas(Modifier.fillMaxSize()) {
             val leftEye = androidx.compose.ui.geometry.Offset(size.width * 0.415f, size.height * 0.655f + bob)
             val rightEye = androidx.compose.ui.geometry.Offset(size.width * 0.57f, size.height * 0.655f + bob)
@@ -1344,7 +1361,6 @@ private fun FlameBuddy(
         }
     }
 }
-
 private val EXPLAINABLE_TERMS = listOf(
     "API" to "API — способ, которым две программы обмениваются запросами и данными. Например, приложение обращается к AI Core через API.",
     "LLM" to "LLM — большая языковая модель, обученная понимать и создавать текст, отвечать на вопросы и работать с контекстом.",
