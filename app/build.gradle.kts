@@ -13,8 +13,8 @@ android {
         applicationId = "com.flamer.app.v090"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.9.0"
+        versionCode = 11
+        versionName = "0.9.2"
         buildConfigField("String", "FLAMER_API_BASE_URL", "\"${providers.gradleProperty("flamerApiBaseUrl").orElse("").get()}\"")
     }
 
