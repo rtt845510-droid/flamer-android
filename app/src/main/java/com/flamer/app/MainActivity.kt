@@ -1702,6 +1702,66 @@ private fun saveChatImage(context: Context, uri: Uri): String {
     return target.absolutePath
 }
 
+private suspend fun getFlamerAccessToken(context: Context): String = withContext(Dispatchers.IO) {
+    val prefs = context.getSharedPreferences("flamer_auth", Context.MODE_PRIVATE)
+    val now = System.currentTimeMillis()
+    val currentToken = prefs.getString("access_token", "").orEmpty()
+    val expiresAt = prefs.getLong("expires_at", 0L)
+    if (currentToken.isNotBlank() && expiresAt > now + 90_000L) {
+        return@withContext currentToken
+    }
+
+    fun requestSession(path: String, body: JSONObject): JSONObject {
+        val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
+        if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
+        val connection = (URL("$base$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val json = if (responseText.isNotBlank()) JSONObject(responseText) else JSONObject()
+            if (status !in 200..299) {
+                throw IllegalStateException(json.optString("detail").ifBlank { "Не удалось создать сессию FLAMER ($status)." })
+            }
+            return json
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    val refreshToken = prefs.getString("refresh_token", "").orEmpty()
+    val session = if (refreshToken.isNotBlank()) {
+        try {
+            requestSession("/v1/auth/refresh", JSONObject().put("refresh_token", refreshToken))
+        } catch (_: Exception) {
+            requestSession("/v1/auth/anonymous", JSONObject())
+        }
+    } else {
+        requestSession("/v1/auth/anonymous", JSONObject())
+    }
+
+    val accessToken = session.optString("access_token")
+    val newRefreshToken = session.optString("refresh_token")
+    if (accessToken.isBlank() || newRefreshToken.isBlank()) {
+        throw IllegalStateException("Сервер не вернул данные сессии FLAMER.")
+    }
+    val expiresIn = session.optLong("expires_in", 3600L).coerceAtLeast(60L)
+    prefs.edit()
+        .putString("access_token", accessToken)
+        .putString("refresh_token", newRefreshToken)
+        .putLong("expires_at", System.currentTimeMillis() + expiresIn * 1000L)
+        .apply()
+    accessToken
+}
+
+
 private suspend fun fetchFlamerLimits(context: Context): JSONObject = withContext(Dispatchers.IO) {
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
@@ -1727,6 +1787,7 @@ private suspend fun sendToFlamerCore(
     reasoningEffort: String = "low",
     modelId: String = "flamer-groq",
 ): String = withContext(Dispatchers.IO) {
+    val accessToken = getFlamerAccessToken(context)
     val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
     if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
     val connection = (URL("$base/v1/chat").openConnection() as HttpURLConnection).apply {
@@ -1735,6 +1796,7 @@ private suspend fun sendToFlamerCore(
         readTimeout = 120000
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Authorization", "Bearer $accessToken")
     }
     try {
         val history = JSONArray().apply {
