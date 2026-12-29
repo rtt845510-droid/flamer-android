@@ -161,33 +161,15 @@ private fun writeChats(context: Context, chats: List<Session>) {
 
 @Composable
 private fun FlamerSplashScreen(onFinished: () -> Unit) {
-    val mascotRise = remember { Animatable(360f) }
-    val groupShift = remember { Animatable(30f) }
-    val dividerProgress = remember { Animatable(0f) }
-    val titleAlpha = remember { Animatable(0f) }
-    val titleShift = remember { Animatable(22f) }
-    val mascotScale = remember { Animatable(0.76f) }
+    // One animation clock drives the entire splash to avoid several competing animations.
+    val progress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        // The mascot rises from the lower center and settles before the wordmark appears.
-        mascotRise.animateTo(0f, tween(820, easing = FastOutSlowInEasing))
-        mascotScale.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = 125f))
-        kotlinx.coroutines.delay(260L)
-
-        // The full lockup gently moves left to make room for the divider and wordmark.
-        groupShift.animateTo(0f, tween(650, easing = FastOutSlowInEasing))
-        dividerProgress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
-
-        // Reveal title and descriptor together; the splash stays until both are fully visible.
-        kotlinx.coroutines.coroutineScope {
-            launch {
-                titleShift.animateTo(0f, tween(460, easing = FastOutSlowInEasing))
-            }
-            launch {
-                titleAlpha.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
-            }
-        }
-        kotlinx.coroutines.delay(620L)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 1650, easing = FastOutSlowInEasing)
+        )
+        kotlinx.coroutines.delay(300L)
         onFinished()
     }
 
@@ -198,7 +180,10 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
         Row(
             modifier = Modifier
                 .wrapContentWidth()
-                .graphicsLayer { translationX = groupShift.value * density },
+                .graphicsLayer {
+                    val move = ((progress.value - 0.48f) / 0.52f).coerceIn(0f, 1f)
+                    translationX = -22f * move * density
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
@@ -207,25 +192,27 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
                 contentDescription = "Огонёк FLAMER",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(92.dp).graphicsLayer {
-                    translationY = mascotRise.value * density
-                    scaleX = mascotScale.value
-                    scaleY = mascotScale.value
+                    val rise = (progress.value / 0.62f).coerceIn(0f, 1f)
+                    translationY = 148f * (1f - FastOutSlowInEasing.transform(rise)) * density
                 }
             )
-            Canvas(Modifier.width(2.dp).height(48.dp)) {
-                val lineHeight = size.height * dividerProgress.value
-                drawRoundRect(
-                    color = Color.White.copy(alpha = dividerProgress.value * 0.92f),
-                    topLeft = androidx.compose.ui.geometry.Offset(0f, (size.height - lineHeight) / 2f),
-                    size = androidx.compose.ui.geometry.Size(size.width, lineHeight),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width, size.width)
-                )
-            }
+            Box(
+                Modifier
+                    .width(2.dp)
+                    .height(48.dp)
+                    .graphicsLayer {
+                        val reveal = ((progress.value - 0.58f) / 0.28f).coerceIn(0f, 1f)
+                        scaleY = FastOutSlowInEasing.transform(reveal)
+                        alpha = reveal
+                    }
+                    .background(Color.White, RoundedCornerShape(2.dp))
+            )
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.graphicsLayer {
-                    alpha = titleAlpha.value
-                    translationX = titleShift.value * density
+                    val reveal = ((progress.value - 0.68f) / 0.32f).coerceIn(0f, 1f)
+                    alpha = reveal
+                    translationX = 12f * (1f - FastOutSlowInEasing.transform(reveal)) * density
                 }
             ) {
                 Text(
@@ -250,7 +237,7 @@ private fun FlamerSplashScreen(onFinished: () -> Unit) {
                         .width(34.dp)
                         .height(2.dp)
                         .clip(CircleShape)
-                        .background(Orange.copy(alpha = titleAlpha.value))
+                        .background(Orange)
                 )
             }
         }
