@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -62,10 +63,6 @@ class MemoryExtractionTests(unittest.TestCase):
         self.assertEqual(extract_memory_candidates("Мне нравится оранжевый"), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class MemoryUpsertTests(unittest.IsolatedAsyncioTestCase):
     async def test_save_uses_atomic_conflict_upsert(self):
         requests = []
@@ -93,6 +90,10 @@ class MemoryUpsertTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("resolution=merge-duplicates", upsert.headers.get("prefer", ""))
         self.assertEqual(upsert.headers.get("authorization"), "Bearer user-token")
         self.assertEqual(upsert.headers.get("apikey"), "anon-key")
-        payload = __import__("json").loads(upsert.content)
+        payload = json.loads(upsert.content)
         self.assertEqual(payload["user_id"], "user-123")
         self.assertEqual(payload["normalized_key"], "preference:favorite_color")
+
+
+if __name__ == "__main__":
+    unittest.main()
