@@ -931,9 +931,9 @@ private fun ChatScreen(
                     )
                     modelOptions.forEachIndexed { index, model ->
                         val displayName = when (model.id) {
-                            "flamer-groq" -> "Основная"
-                            "groq-gpt-oss-20b" -> "Быстрая"
-                            "groq-qwen3.8-27b" -> "Мультимодальная"
+                            "flamer-groq" -> "Искра"
+                            "groq-gpt-oss-20b" -> "GPT-OSS 20B"
+                            "groq-qwen3.8-27b" -> "Qwen 3.8 27B"
                             else -> model.name
                         }
                         val isSelected = selectedModelId == model.id
@@ -961,20 +961,15 @@ private fun ChatScreen(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
-                                    Column(
+                                    Text(
+                                        displayName,
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                                    ) {
-                                        Text(
-                                            displayName,
-                                            color = if (isSelected) Orange else if (model.available) White else Muted,
-                                            fontSize = 13.sp,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                        )
-                                        if (!model.available) {
-                                            Text("Временно недоступна", color = Muted, fontSize = 9.sp)
-                                        }
-                                    }
+                                        color = if (isSelected) Orange else if (model.available) White else Muted,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             },
                             onClick = { onSelectModel(model.id); reasoningMenuOpen = false },
