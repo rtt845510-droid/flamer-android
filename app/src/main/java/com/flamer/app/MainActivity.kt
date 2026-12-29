@@ -43,6 +43,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -96,8 +97,7 @@ class MainActivity : ComponentActivity() {
                 onBackground = White, onSurface = White
             )) {
                 var splashVisible by remember { mutableStateOf(true) }
-                LaunchedEffect(Unit) { kotlinx.coroutines.delay(3100L); splashVisible = false }
-                if (splashVisible) FlamerSplashScreen() else FlamerApp(applicationContext)
+                if (splashVisible) FlamerSplashScreen(onFinished = { splashVisible = false }) else FlamerApp(applicationContext)
             }
         }
     }
@@ -160,63 +160,98 @@ private fun writeChats(context: Context, chats: List<Session>) {
 }
 
 @Composable
-private fun FlamerSplashScreen() {
-    val mascotRise = remember { Animatable(520f) }
-    val groupShift = remember { Animatable(42f) }
+private fun FlamerSplashScreen(onFinished: () -> Unit) {
+    val mascotRise = remember { Animatable(360f) }
+    val groupShift = remember { Animatable(30f) }
     val dividerProgress = remember { Animatable(0f) }
     val titleAlpha = remember { Animatable(0f) }
-    val titleShift = remember { Animatable(18f) }
-    val mascotScale = remember { Animatable(0.78f) }
-    val glowAlpha = remember { Animatable(0f) }
+    val titleShift = remember { Animatable(22f) }
+    val mascotScale = remember { Animatable(0.76f) }
 
     LaunchedEffect(Unit) {
-        mascotRise.animateTo(0f, tween(900, easing = FastOutSlowInEasing))
-        mascotScale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 105f))
-        glowAlpha.animateTo(1f, tween(360))
-        kotlinx.coroutines.delay(220L)
-        groupShift.animateTo(0f, tween(760, easing = FastOutSlowInEasing))
-        dividerProgress.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
-        titleShift.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
-        titleAlpha.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+        // The mascot rises from the lower center and settles before the wordmark appears.
+        mascotRise.animateTo(0f, tween(820, easing = FastOutSlowInEasing))
+        mascotScale.animateTo(1f, spring(dampingRatio = 0.76f, stiffness = 125f))
+        kotlinx.coroutines.delay(260L)
+
+        // The full lockup gently moves left to make room for the divider and wordmark.
+        groupShift.animateTo(0f, tween(650, easing = FastOutSlowInEasing))
+        dividerProgress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+
+        // Reveal title and descriptor together; the splash stays until both are fully visible.
+        kotlinx.coroutines.coroutineScope {
+            launch {
+                titleShift.animateTo(0f, tween(460, easing = FastOutSlowInEasing))
+            }
+            launch {
+                titleAlpha.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+            }
+        }
+        kotlinx.coroutines.delay(620L)
+        onFinished()
     }
 
-    Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.5f
-            drawCircle(Color(0xFFF4772E).copy(alpha = 0.055f * glowAlpha.value), size.minDimension * 0.29f,
-                androidx.compose.ui.geometry.Offset(cx - size.width * 0.12f, cy))
-        }
+    Box(
+        Modifier.fillMaxSize().background(Bg),
+        contentAlignment = Alignment.Center
+    ) {
         Row(
-            modifier = Modifier.wrapContentWidth().graphicsLayer { translationX = groupShift.value * density },
+            modifier = Modifier
+                .wrapContentWidth()
+                .graphicsLayer { translationX = groupShift.value * density },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Image(
                 painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
                 contentDescription = "Огонёк FLAMER",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(94.dp).graphicsLayer {
+                modifier = Modifier.size(92.dp).graphicsLayer {
                     translationY = mascotRise.value * density
                     scaleX = mascotScale.value
                     scaleY = mascotScale.value
                 }
             )
-            Canvas(Modifier.width(2.dp).height(42.dp)) {
+            Canvas(Modifier.width(2.dp).height(48.dp)) {
                 val lineHeight = size.height * dividerProgress.value
-                drawRoundRect(Color.White.copy(alpha = dividerProgress.value * 0.92f),
+                drawRoundRect(
+                    color = Color.White.copy(alpha = dividerProgress.value * 0.92f),
                     topLeft = androidx.compose.ui.geometry.Offset(0f, (size.height - lineHeight) / 2f),
                     size = androidx.compose.ui.geometry.Size(size.width, lineHeight),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width, size.width))
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width, size.width)
+                )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.graphicsLayer {
-                alpha = titleAlpha.value
-                translationX = titleShift.value * density
-            }) {
-                Text("FLAMER", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.8.sp, maxLines = 1)
-                Text("AI COMPANION", color = Color(0xFF9299A3), fontSize = 8.sp,
-                    fontWeight = FontWeight.Medium, letterSpacing = 2.2.sp, maxLines = 1)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.graphicsLayer {
+                    alpha = titleAlpha.value
+                    translationX = titleShift.value * density
+                }
+            ) {
+                Text(
+                    "FLAMER",
+                    color = Color.White,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.0.sp,
+                    maxLines = 1
+                )
+                Text(
+                    "AI COMPANION",
+                    color = Color(0xFF9299A3),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 2.25.sp,
+                    maxLines = 1
+                )
+                Box(
+                    Modifier
+                        .padding(top = 5.dp)
+                        .width(34.dp)
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(Orange.copy(alpha = titleAlpha.value))
+                )
             }
         }
     }
@@ -900,35 +935,64 @@ private fun ChatScreen(
                 DropdownMenu(
                     expanded = reasoningMenuOpen,
                     onDismissRequest = { reasoningMenuOpen = false },
-                    modifier = Modifier.background(Panel)
+                    modifier = Modifier
+                        .widthIn(min = 282.dp, max = 318.dp)
+                        .clip(RoundedCornerShape(23.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF1C2026), Color(0xFF15181D))
+                            ),
+                            RoundedCornerShape(23.dp)
+                        )
+                        .border(1.dp, Color(0xFF343A43), RoundedCornerShape(23.dp))
                 ) {
-                    Text("РЕЖИМ МЫШЛЕНИЯ", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp), letterSpacing = 1.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.width(3.dp).height(13.dp).clip(CircleShape).background(Orange))
+                        Spacer(Modifier.width(9.dp))
+                        Text("МЫШЛЕНИЕ", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     listOf("low" to "Быстро", "medium" to "Баланс", "high" to "Глубоко").forEach { (value, label) ->
+                        val isSelected = reasoningEffort == value
                         DropdownMenuItem(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(if (isSelected) Color(0x1FE67E51) else Color.Transparent),
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(label, color = if (reasoningEffort == value) Orange else White, fontSize = 13.sp)
-                                    Text(when (value) {
-                                        "low" -> "Быстрый ответ"
-                                        "medium" -> "Обычный баланс"
-                                        else -> "Больше времени и reasoning-токенов"
-                                    }, color = Muted, fontSize = 10.sp)
+                                    Text(
+                                        label,
+                                        color = if (isSelected) Orange else White,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                    Text(
+                                        when (value) {
+                                            "low" -> "Быстрый ответ"
+                                            "medium" -> "Обычный баланс"
+                                            else -> "Больше времени и reasoning-токенов"
+                                        },
+                                        color = Muted,
+                                        fontSize = 10.sp
+                                    )
                                 }
                             },
                             onClick = { onReasoningEffort(value); reasoningMenuOpen = false },
-                            trailingIcon = { if (reasoningEffort == value) Text("✓", color = Orange) }
+                            trailingIcon = {
+                                if (isSelected) Text("✓", color = Orange, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
                         )
                     }
-                    Spacer(Modifier.height(7.dp))
-                    Divider(color = Color(0xFF30343B), thickness = 1.dp)
-                    Text(
-                        "ВЫБОР МОДЕЛИ",
-                        color = Muted,
-                        fontSize = 9.sp,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 7.dp),
-                        letterSpacing = 1.25.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.width(3.dp).height(13.dp).clip(CircleShape).background(Orange.copy(alpha = 0.65f)))
+                        Spacer(Modifier.width(9.dp))
+                        Text("МОДЕЛЬ", color = Muted, fontSize = 9.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     modelOptions.forEachIndexed { index, model ->
                         val displayName = when (model.id) {
                             "flamer-groq" -> "Искра"
@@ -939,32 +1003,35 @@ private fun ChatScreen(
                         val isSelected = selectedModelId == model.id
                         DropdownMenuItem(
                             enabled = model.available,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(if (isSelected) Color(0x1FE67E51) else Color.Transparent),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isSelected) Color(0x24E67E51) else Color.Transparent),
                             text = {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                    modifier = Modifier.fillMaxWidth().height(43.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Box(
-                                        modifier = Modifier.size(30.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (isSelected) Color(0x33E67E51) else Color(0xFF242830)),
+                                        modifier = Modifier.size(31.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(
+                                                if (isSelected) Brush.linearGradient(listOf(Color(0xFF594032), Color(0xFF30251F)))
+                                                else Brush.linearGradient(listOf(Color(0xFF2A3038), Color(0xFF20252C)))
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            when (index) { 0 -> "✦"; 1 -> "↗"; else -> "◈" },
-                                            color = if (isSelected) Orange else Color(0xFF9CA3AF),
-                                            fontSize = 15.sp,
+                                            when (index) { 0 -> "✦"; 1 -> "⌁"; else -> "◈" },
+                                            color = if (isSelected) Color(0xFFFFB184) else Color(0xFFB4BBC5),
+                                            fontSize = 16.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                     Text(
                                         displayName,
                                         modifier = Modifier.weight(1f),
-                                        color = if (isSelected) Orange else if (model.available) White else Muted,
+                                        color = if (isSelected) Color(0xFFFFB184) else if (model.available) White else Muted,
                                         fontSize = 13.sp,
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1,
@@ -983,6 +1050,7 @@ private fun ChatScreen(
                             }
                         )
                     }
+                    Spacer(Modifier.height(7.dp))
                 }
             }
             IconButton(
