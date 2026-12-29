@@ -108,19 +108,21 @@ private data class AiModelOption(
     val id: String,
     val name: String,
     val providerLabel: String,
+    val description: String,
     val available: Boolean,
     val unavailableReason: String,
     val usedTokens: Int
 )
 
 private fun parseModelOptions(array: JSONArray?): List<AiModelOption> {
-    if (array == null) return listOf(AiModelOption("flamer-groq", "FLAMER Core", "Groq", true, "", 0))
+    if (array == null) return listOf(AiModelOption("flamer-groq", "FLAMER Core", "Groq", "Основная модель", true, "", 0))
     return (0 until array.length()).mapNotNull { index ->
         val item = array.optJSONObject(index) ?: return@mapNotNull null
         AiModelOption(
             id = item.optString("id"),
             name = item.optString("name"),
             providerLabel = item.optString("provider").replaceFirstChar { it.uppercase() },
+            description = item.optString("description"),
             available = item.optBoolean("available"),
             unavailableReason = item.optString("unavailable_reason"),
             usedTokens = item.optInt("used_tokens_today")
@@ -928,8 +930,8 @@ private fun ChatScreen(
                                     Text(
                                         when {
                                             !model.available -> model.unavailableReason.ifBlank { "Недоступна" }
-                                            model.usedTokens > 0 -> "${model.providerLabel} · ${model.usedTokens} токенов сегодня"
-                                            else -> "${model.providerLabel} · фото поддерживаются"
+                                            model.usedTokens > 0 -> "${model.providerLabel} · ${model.description} · ${model.usedTokens} токенов сегодня"
+                                            else -> "${model.providerLabel} · ${model.description}"
                                         },
                                         color = Muted, fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                                     )
@@ -1230,8 +1232,9 @@ private fun FlameBuddy(
             drawFlameExtension(1f, rightRaise, wave2 * 0.55f)
         }
 
+        val mascotPulse = 1f + wave * if (thinking) 0.006f else 0.012f
         Image(
-            painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_logo),
+            painter = androidx.compose.ui.res.painterResource(id = R.drawable.flamer_mascot_body),
             contentDescription = "Огонёк FLAMER",
             contentScale = ContentScale.Fit,
             modifier = Modifier
@@ -1240,45 +1243,91 @@ private fun FlameBuddy(
                 .align(Alignment.Center)
                 .graphicsLayer {
                     translationY = bob
-                    val pulse = 1f + wave * if (thinking) 0.006f else 0.012f
-                    scaleX = pulse
-                    scaleY = pulse
+                    scaleX = mascotPulse
+                    scaleY = mascotPulse
                 }
         )
 
-        // Keep the original icon eyes. Animate only soft eyelids over them; no replacement eye artwork and no mouth.
-        val eyeSquintTarget = when {
-            mood in setOf("sleepy", "tired", "rest", "sad") -> 0.62f
-            mood in setOf("happy", "love", "welcome", "celebrate", "success") -> 0.34f
-            mood in setOf("curious", "surprised", "idea", "peek") -> 0.02f
-            thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> 0.22f
-            else -> 0.10f
+        // The original eyes are redrawn at their exact vector coordinates.
+        // Expression changes only their proportions/gaze; there is deliberately no blink animation.
+        val eyeScaleXTarget = when {
+            mood in setOf("happy", "love", "welcome", "celebrate", "success", "playful") -> 1.10f
+            mood in setOf("sleepy", "tired", "rest", "sad", "apologize") -> 0.96f
+            mood in setOf("curious", "surprised", "idea", "peek", "excited") -> 0.94f
+            else -> 1f
         }
-        val eyeSquint by animateFloatAsState(
-            targetValue = eyeSquintTarget,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = 150f),
-            label = "eye_squint"
+        val eyeScaleYTarget = when {
+            mood in setOf("happy", "love", "welcome", "celebrate", "success", "playful") -> 0.88f
+            mood in setOf("sleepy", "tired", "rest") -> 0.90f
+            mood in setOf("sad", "apologize") -> 1.06f
+            mood in setOf("curious", "surprised", "idea", "peek", "excited") -> 1.12f
+            thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> 0.96f
+            else -> 1f
+        }
+        val eyeGazeTarget = when {
+            thinking || mood in setOf("thinking", "thinking_hard", "analyze", "searching") -> -3.5f
+            mood in setOf("curious", "idea", "peek") -> 2.5f
+            else -> 0f
+        }
+        val eyeScaleX by animateFloatAsState(
+            targetValue = eyeScaleXTarget,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 190f),
+            label = "eye_expression_width"
         )
-        val blinkPulse = if (kotlin.math.sin(phase * 0.5f) > 0.985f) 0.88f else 0f
-        val lidAmount = (eyeSquint + blinkPulse).coerceIn(0f, 0.96f)
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val face = Color(0xFF0B0D10)
-            val eyeY = h * 0.655f + bob
-            val eyeWidth = w * 0.064f
-            val eyeHeight = h * 0.108f
-            val coverHeight = eyeHeight * lidAmount
-            if (coverHeight > 0.5f) {
-                listOf(w * 0.415f, w * 0.57f).forEach { eyeX ->
-                    drawRoundRect(
-                        color = face,
-                        topLeft = androidx.compose.ui.geometry.Offset(eyeX - eyeWidth / 2f, eyeY - eyeHeight / 2f),
-                        size = androidx.compose.ui.geometry.Size(eyeWidth, coverHeight),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(eyeWidth * 0.45f, eyeWidth * 0.45f)
-                    )
+        val eyeScaleY by animateFloatAsState(
+            targetValue = eyeScaleYTarget,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 190f),
+            label = "eye_expression_height"
+        )
+        val eyeGaze by animateFloatAsState(
+            targetValue = eyeGazeTarget,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 190f),
+            label = "eye_expression_gaze"
+        )
+        Canvas(
+            Modifier
+                .fillMaxWidth(0.82f)
+                .fillMaxHeight(0.86f)
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    translationY = bob
+                    scaleX = mascotPulse
+                    scaleY = mascotPulse
                 }
+        ) {
+            val side = minOf(size.width, size.height)
+            val unit = side / 512f
+            val offsetX = (size.width - side) / 2f
+            val offsetY = (size.height - side) / 2f
+            fun px(x: Float) = offsetX + x * unit
+            fun py(y: Float) = offsetY + y * unit
+
+            val face = Path().apply {
+                moveTo(px(139f), py(306f))
+                cubicTo(px(169f), py(270f), px(220f), py(255f), px(270f), py(267f))
+                cubicTo(px(318f), py(279f), px(359f), py(309f), px(367f), py(340f))
+                cubicTo(px(375f), py(372f), px(344f), py(399f), px(293f), py(412f))
+                cubicTo(px(241f), py(426f), px(185f), py(410f), px(151f), py(382f))
+                cubicTo(px(126f), py(362f), px(122f), py(329f), px(139f), py(306f))
+                close()
             }
+            drawPath(face, Color(0xFF0B0D10))
+
+            fun drawOriginalEye(centerX: Float) {
+                val center = androidx.compose.ui.geometry.Offset(px(centerX + eyeGaze), py(350f))
+                val eyeWidth = 38f * unit * eyeScaleX
+                val eyeHeight = 64f * unit * eyeScaleY
+                drawRoundRect(
+                    color = Color(0xFFFFB347),
+                    topLeft = androidx.compose.ui.geometry.Offset(center.x - eyeWidth / 2f, center.y - eyeHeight / 2f),
+                    size = androidx.compose.ui.geometry.Size(eyeWidth, eyeHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                        eyeWidth / 2f, eyeHeight / 2f
+                    )
+                )
+            }
+            drawOriginalEye(205f)
+            drawOriginalEye(292f)
         }
     }
 }
