@@ -71,7 +71,8 @@ class MemoryExtractionTests(unittest.TestCase):
         self.assertIn("сохранён", success)
         self.assertIn("Не смогла подтвердить", failure)
         self.assertIn("Не буду утверждать", failure)
-        self.assertNotIn("Факт сохранён", failure)
+        self.assertNotIn("Запомнила:", failure)
+        self.assertNotIn("Факт сохранён в долгосрочной памяти", failure)
 
     def test_extracts_response_style_but_not_ambiguous_likes(self):
         result = extract_memory_candidates("Я предпочитаю короткие ответы")
