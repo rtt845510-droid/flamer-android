@@ -70,7 +70,8 @@ class MemoryExtractionTests(unittest.TestCase):
         failure = explicit_memory_confirmation("мой любимый напиток — какао", False)
         self.assertIn("сохранён", success)
         self.assertIn("Не смогла подтвердить", failure)
-        self.assertNotIn("запомнила его", failure)
+        self.assertIn("Не буду утверждать", failure)
+        self.assertNotIn("Факт сохранён", failure)
 
     def test_extracts_response_style_but_not_ambiguous_likes(self):
         result = extract_memory_candidates("Я предпочитаю короткие ответы")
@@ -98,12 +99,9 @@ class MemoryUpsertTests(unittest.IsolatedAsyncioTestCase):
                 saved = await save_memory_candidates(client, "user-token", "user-123", candidate)
 
         self.assertEqual(saved, 1)
-        upsert = next(request for request in requests if request.url.path.endswith("/user_memories"))
+        upsert = next(request for request in requests if request.url.path.endswith("/user_memories") and request.method == "POST")
         self.assertEqual(upsert.method, "POST")
-        self.assertEqual(
-            upsert.url.params.get("on_conflict"),
-            "user_id,normalized_key",
-        )
+        self.assertEqual(upsert.url.params.get("on_conflict"), "user_id,normalized_key")
         self.assertIn("resolution=merge-duplicates", upsert.headers.get("prefer", ""))
         self.assertEqual(upsert.headers.get("authorization"), "Bearer user-token")
         self.assertEqual(upsert.headers.get("apikey"), "anon-key")
@@ -115,10 +113,7 @@ class MemoryUpsertTests(unittest.IsolatedAsyncioTestCase):
             if request.url.path.endswith("/user_memories") and request.method == "GET"
         )
         self.assertEqual(verification.url.params.get("user_id"), "eq.user-123")
-        self.assertEqual(
-            verification.url.params.get("normalized_key"),
-            "eq.preference:favorite_color",
-        )
+        self.assertEqual(verification.url.params.get("normalized_key"), "eq.preference:favorite_color")
 
     async def test_upsert_without_readback_is_not_reported_as_saved(self):
         async def handler(request):
