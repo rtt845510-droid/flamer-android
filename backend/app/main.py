@@ -18,7 +18,8 @@ from app.core.groq import GroqRuntime
 from app.core.orchestrator import prepare_turn, resolve_model
 from app.core.memory import (
     SupabaseNotConfigured, create_anonymous_session, load_memory_context,
-    extract_explicit_memory, refresh_session, save_explicit_memory, verify_user,
+    extract_explicit_memory, explicit_memory_confirmation, refresh_session,
+    save_explicit_memory, verify_user,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -315,25 +316,12 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
         logger.exception("Memory retrieval failed; continuing without long-term memory")
 
     # Save before generation so FLAMER never claims success before persistence is confirmed.
-    explicit_memory_requested = extract_explicit_memory(request.message) is not None
-    memory_save_notice = None
+    explicit_memory_content = extract_explicit_memory(request.message)
+    memory_saved = False
     try:
         memory_saved = await save_explicit_memory(_HTTP_CLIENT, token, user_id, request.message)
-        if explicit_memory_requested:
-            memory_save_notice = (
-                "Сохранение запрошенного факта в долгосрочную память подтверждено."
-                if memory_saved else
-                "Запрошенный факт не сохранён: долговременная память отключена или сохранение не выполнено. Честно сообщи об этом пользователю."
-            )
     except (httpx.HTTPError, SupabaseNotConfigured, ValueError):
         logger.exception("Memory save failed before response generation")
-        if explicit_memory_requested:
-            memory_save_notice = (
-                "Не удалось подтвердить сохранение запрошенного факта в долгосрочную память. "
-                "Не говори пользователю, что факт сохранён."
-            )
-    if memory_save_notice:
-        chat_messages.insert(1, {"role": "system", "content": memory_save_notice})
 
     # All catalogue entries use the already configured Groq key.
     endpoint = GROQ_URL
@@ -379,6 +367,11 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
         reply = GroqRuntime().extract_reply(data)
     except ValueError:
         raise HTTPException(status_code=502, detail="Провайдер вернул ответ в неожиданном формате.")
+
+    # For explicit remember requests, the API—not the language model—owns the
+    # persistence claim. This prevents a generated false-positive confirmation.
+    if explicit_memory_content:
+        reply = explicit_memory_confirmation(explicit_memory_content, memory_saved)
 
     raw_usage = data.get("usage") or {}
     used = {"input_tokens": int(raw_usage.get("prompt_tokens") or 0),

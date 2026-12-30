@@ -255,8 +255,39 @@ async def save_memory_candidates(
             timeout=httpx.Timeout(12.0, connect=5.0),
         )
         response.raise_for_status()
-        saved += 1
+
+        # Verify the row is readable under this user's JWT before reporting success.
+        verify_response = await client.get(
+            f"{url}/rest/v1/user_memories",
+            params={
+                "select": "content",
+                "user_id": f"eq.{user_id}",
+                "normalized_key": f"eq.{key}",
+                "status": "eq.active",
+                "limit": "1",
+            },
+            headers=headers,
+            timeout=httpx.Timeout(12.0, connect=5.0),
+        )
+        verify_response.raise_for_status()
+        stored_rows = verify_response.json()
+        if (
+            isinstance(stored_rows, list)
+            and stored_rows
+            and stored_rows[0].get("content") == item["content"]
+        ):
+            saved += 1
     return saved
+
+
+def explicit_memory_confirmation(content: str, saved: bool) -> str:
+    """Return a server-authored status; never delegate persistence truth to the LLM."""
+    if saved:
+        return f"Запомнила: {content}. Факт сохранён в долгосрочной памяти."
+    return (
+        f"Не смогла подтвердить сохранение факта «{content}» в долгосрочную память. "
+        "Не буду утверждать, что запомнила его."
+    )
 
 
 async def save_explicit_memory(
