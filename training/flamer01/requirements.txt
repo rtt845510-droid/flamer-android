@@ -1,0 +1,1 @@
+torch>=2.2\nsentencepiece>=0.2\n
