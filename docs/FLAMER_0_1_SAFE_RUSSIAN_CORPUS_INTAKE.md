@@ -67,6 +67,15 @@ Keep `approval_status=pending` until every required field is supported by eviden
 7. Create deterministic train/validation splits by work, not by random chunks from the same book, to reduce leakage.
 8. Keep raw/processed corpora and model artifacts out of Git.
 
+## Primary references
+
+- [Romanian Law No. 8/1996, WIPO Lex version amended through Law No. 69/2022](https://www.wipo.int/wipolex/en/law/neighboring_rights_romania)
+- [EU Directive 2006/116/EC on copyright terms](https://eur-lex.europa.eu/eli/dir/2006/116/oj/eng)
+- [WIPO summary of the Berne Convention](https://www.wipo.int/en/web/treaties/ip/berne/summary_berne)
+- [Russian Wikisource copyright policy](https://ru.wikisource.org/wiki/Викитека:АП)
+- [Wikisource Russian public-domain template and criteria](https://en.wikisource.org/wiki/Template:PD-Russia)
+- [Project Gutenberg license and non-US warning](https://www.gutenberg.org/policy/license)
+
 ## Current decision
 
 - Russian-PD remains a separate unapproved candidate; its broad curator statement and mixed OCR/language sample do not satisfy this intake by themselves.
