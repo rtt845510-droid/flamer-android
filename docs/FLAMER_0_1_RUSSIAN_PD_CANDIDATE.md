@@ -99,3 +99,7 @@ Reasons:
 5. The dataset card's all-regions public-domain statement should be preserved and clarified for the exact revision and intended commercial use.
 
 Do not download the full corpus, ingest any rows, or mark the manifest approved yet. A next safe step is a curator clarification request and a metadata-only audit plan; any pilot extraction should wait for the rights gate.
+
+- Romanian Copyright Law No. 8/1996, amended through Law No. 69/2022 (WIPO Lex): https://www.wipo.int/wipolex/en/law/neighboring_rights_romania
+- EU Copyright Term Directive 2006/116/EC: https://eur-lex.europa.eu/eli/dir/2006/116/oj/eng
+- EU DSM Directive 2019/790 (including text-and-data-mining provisions): https://eur-lex.europa.eu/eli/dir/2019/790/oj/eng
