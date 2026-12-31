@@ -34,3 +34,7 @@ Run unit tests from this directory with: python -m unittest -v
 This is a minimal research baseline: no instruction tuning, chat template, retrieval, safety alignment, optimized KV cache, or production inference server. A small model trained on a small corpus will mostly demonstrate that tokenizer, data pipeline, training loop, checkpoint, and generation work. It will not become a useful assistant merely because training completes.
 
 Before production integration, record dataset provenance, tokenizer/config versions, train/validation metrics, held-out evaluations, checkpoint hashes, RAM use, and tokens/second. Do not silently fall back to third-party providers when FLAMER is selected.
+
+## Dataset preparation
+
+Before adding any corpus, read [DATASET_POLICY.md](DATASET_POLICY.md) and complete the [FLAMER 0.1 dataset preparation runbook](../../docs/FLAMER_0_1_DATA_PREPARATION.md). Start from [dataset_sources.template.csv](dataset_sources.template.csv). No source is pre-approved; keep entries pending until rights and terms are reviewed.
