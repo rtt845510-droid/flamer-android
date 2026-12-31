@@ -79,3 +79,30 @@ This is a stronger bibliographic candidate for a small Russian-language pilot th
 - EU Directive 2006/116/EC: https://eur-lex.europa.eu/eli/dir/2006/116/oj/eng
 
 This is an engineering intake assessment, not legal advice. No source material has been downloaded, OCR'd, ingested, or used for training.
+
+
+## Follow-up verification — 2027-01-01
+
+### Visual inspection actually completed
+- Opened the Commons-rendered image of PDF page 1. It visibly shows the title, author attribution "Г. Ф. Шершеневича", Kazan, Imperial University printing house, and 1891.
+- Opened the Commons-rendered image of PDF page 2. It contains a censor/imprint permission line: "Дозволено цензурою, Казань, 17 июля 1891 года."
+- This is a limited inspection of pages 1–2 only. It does **not** establish the contents of all 319 pages, the bibliography, inserted matter, or the final leaf. No claim of page-by-page review is made.
+
+### Official RSL access and copying rules checked
+- The RSL Electronic Library page states that full access to its documents is available in RSL reading rooms; outside RSL, access to restricted materials is provided under Part IV of the Russian Civil Code.
+- The RSL's official document-copying page says copying is subject to Part IV of the Civil Code and that whether a copy can be made from a particular item must be checked with the library when ordering.
+- Russian Civil Code Article 1275 describes specific library copying and lending exceptions conditioned, among other things, on absence of profit-making purpose. This is not a blanket permission for a commercial AI-training pipeline.
+- The public Commons file page identifies the scan source as the RSL viewer and displays Public Domain Mark 1.0, but that page does not supply item-specific RSL permission for automated bulk retrieval, OCR, or commercial model training.
+- Therefore, the original author's expired term and Commons PDM are positive public-domain evidence for the 1891 work, but the access/contractual status of this particular digital copy remains unresolved. Do not treat the RSL's general policy as proof that this item is restricted; it simply does not settle the item-specific question.
+
+### Updated decision
+- Bibliographic identity and the title/imprint page are now visually corroborated.
+- Page 2's censor permission is a historical imprint statement, not a modern reuse license.
+- Full-scan inspection, exact pagination reconciliation, review of quoted third-party material, and item-specific digital-copy terms remain open.
+- **Status remains pending. No download, OCR, ingestion, training, or production use is approved.**
+
+### Additional official sources checked
+- RSL Electronic Library access statement: https://www.rsl.ru/electronic-resources/electronic-library/
+- RSL Document Copying rules: https://www.rsl.ru/international-services/document-copying/
+- Russian Civil Code, Article 1275 (official Rospatent-hosted English text): https://rospatent.gov.ru/content/uploadfiles/1/Civil%20Code%20of%20the%20RussianFederation_current%20wording%2021-04-2025.pdf#page=434
+- Commons scan page and PDM: https://commons.wikimedia.org/wiki/File:Шершеневич_-_Авторское_право_на_литературные_произведения.pdf
