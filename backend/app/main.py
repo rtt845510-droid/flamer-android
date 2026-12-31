@@ -37,6 +37,9 @@ STATE_LOCK = asyncio.Lock()
 # Curated models available on Groq's Free tier. GPT-OSS is text-only;
 # photo requests selected under either GPT-OSS option are routed through Qwen Vision.
 MODEL_CATALOG = [
+    {"id": "flamer-0.1", "name": "FLAMER 0.1", "provider": "flamer",
+     "model": "flamer-0.1", "description": "Собственная экспериментальная модель FLAMER · runtime в разработке",
+     "supports_images": False},
     {"id": "flamer-groq", "name": "FLAMER Core", "provider": "groq",
      "model": MODEL, "description": "GPT-OSS 120B · фото через Qwen Vision",
      "supports_images": True},
@@ -130,13 +133,19 @@ def _model_catalog_snapshot():
     now = int(time.time() * 1000)
     result = []
     for item in MODEL_CATALOG:
+        stats = _model_usage(item["id"])
+        if item["provider"] == "flamer":
+            result.append({
+                **item,
+                "available": False,
+                "unavailable_reason": "Собственный runtime FLAMER 0.1 ещё разрабатывается. Это не Groq-модель.",
+                "used_tokens_today": int(stats.get("total_tokens") or 0),
+                "requests_today": int(stats.get("requests") or 0),
+                "blocked_until_epoch_ms": 0,
+            })
+            continue
         provider_ready = bool(os.getenv("GROQ_API_KEY"))
         model_confirmed = not _GROQ_MODEL_IDS or item["model"] in _GROQ_MODEL_IDS
-        stats = _model_usage(item["id"])
-        blocked_until = int(stats.get("blocked_until_epoch_ms") or 0)
-        if blocked_until <= now:
-            stats["blocked_until_epoch_ms"] = 0
-            stats["blocked_reason"] = ""
         available = provider_ready and model_confirmed and blocked_until <= now
         reason = "" if available else (
             "Нужен GROQ_API_KEY на сервере" if not provider_ready else
@@ -266,6 +275,11 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
     selected = next((item for item in MODEL_CATALOG if item["id"] == request.model_id), None)
     if not selected:
         raise HTTPException(status_code=400, detail="Неизвестная модель.")
+    if selected["provider"] == "flamer":
+        raise HTTPException(
+            status_code=503,
+            detail="FLAMER 0.1 пока отображается в каталоге как экспериментальная собственная модель. Её runtime ещё разрабатывается.",
+        )
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="Провайдер этой модели ещё не подключён на сервере.")
