@@ -1802,6 +1802,11 @@ private fun saveChatImage(context: Context, uri: Uri): String {
     return target.absolutePath
 }
 
+private class SessionRequestException(
+    val status: Int,
+    val detail: String
+) : Exception(detail)
+
 private suspend fun getFlamerAccessToken(context: Context): String = withContext(Dispatchers.IO) {
     val prefs = context.getSharedPreferences("flamer_auth", Context.MODE_PRIVATE)
     val now = System.currentTimeMillis()
@@ -1828,7 +1833,10 @@ private suspend fun getFlamerAccessToken(context: Context): String = withContext
             val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             val json = if (responseText.isNotBlank()) JSONObject(responseText) else JSONObject()
             if (status !in 200..299) {
-                throw IllegalStateException(json.optString("detail").ifBlank { "Не удалось создать сессию FLAMER ($status)." })
+                val detail = json.optString("detail").ifBlank {
+                    "Сервер вернул HTTP $status без описания ошибки."
+                }
+                throw SessionRequestException(status, detail)
             }
             return json
         } finally {
@@ -1840,8 +1848,20 @@ private suspend fun getFlamerAccessToken(context: Context): String = withContext
     val session = if (refreshToken.isNotBlank()) {
         try {
             requestSession("/v1/auth/refresh", JSONObject().put("refresh_token", refreshToken))
-        } catch (_: Exception) {
-            requestSession("/v1/auth/anonymous", JSONObject())
+        } catch (e: SessionRequestException) {
+            // Never silently replace an existing identity: doing so would split
+            // long-term memory across anonymous Supabase users.
+            throw IllegalStateException(
+                "Не удалось обновить существующую сессию FLAMER (HTTP ${e.status}). " +
+                    "Новая учётная запись не создавалась, сохранённая память не затронута. " +
+                    "Причина: ${e.detail}"
+            )
+        } catch (e: Exception) {
+            // Network and unexpected failures must not silently create a new identity.
+            throw IllegalStateException(
+                "Не удалось связаться с сервером для обновления сессии FLAMER. " +
+                    "Новая учётная запись не создавалась. Причина: ${e.message ?: e.javaClass.simpleName}"
+            )
         }
     } else {
         requestSession("/v1/auth/anonymous", JSONObject())
