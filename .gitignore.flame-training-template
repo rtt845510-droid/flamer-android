@@ -1,8 +1,0 @@
-# Local FLAMER training data and artifacts (never commit these)
-data/raw/
-data/processed/
-artifacts/
-*.pt
-*.pth
-*.model
-*.vocab
