@@ -62,7 +62,8 @@ def audit_dataset(input_path: Path, report_path: Path, findings_path: Path,
         raise FileNotFoundError(input_path)
 
     entries, invalid = load_jsonl(input_path)
-    ids, prompts, pairs, prompt_responses = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(set)\n    prompt_splits, pair_splits = defaultdict(set), defaultdict(set)
+    ids, prompts, pairs, prompt_responses = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(set)
+    prompt_splits, pair_splits = defaultdict(set), defaultdict(set)
     languages, categories, teachers, statuses, licenses, splits = (Counter() for _ in range(6))
     findings: list[dict] = []
     record_findings: dict[int, set[str]] = defaultdict(set)
@@ -197,7 +198,9 @@ def audit_dataset(input_path: Path, report_path: Path, findings_path: Path,
             "duplicate_ids": sum(1 for lines in ids.values() if len(lines) > 1),
             "duplicate_prompts": sum(1 for lines in prompts.values() if len(lines) > 1),
             "conflicting_prompt_groups": sum(1 for value in prompts if len(prompt_responses[value]) > 1),
-            "duplicate_prompt_response_groups": sum(1 for lines in pairs.values() if len(lines) > 1),\n            "split_leakage_prompt_groups": sum(1 for split_names in prompt_splits.values() if len(split_names) > 1),\n            "split_leakage_pair_groups": sum(1 for split_names in pair_splits.values() if len(split_names) > 1),
+            "duplicate_prompt_response_groups": sum(1 for lines in pairs.values() if len(lines) > 1),
+            "split_leakage_prompt_groups": sum(1 for split_names in prompt_splits.values() if len(split_names) > 1),
+            "split_leakage_pair_groups": sum(1 for split_names in pair_splits.values() if len(split_names) > 1),
             "near_duplicate_prompt_pairs": len(near_pairs),
             "verified_code_records": verified_code,
             "unverified_code_records": unverified_code,
