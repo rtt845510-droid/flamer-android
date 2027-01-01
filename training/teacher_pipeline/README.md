@@ -119,3 +119,26 @@ python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
 ## First milestone
 
 The pipeline prepares clean instruction examples. It does not yet train FLAMER. The next milestone is a separate SFT trainer and a controlled evaluation set, after the base-model strategy and compute budget are chosen.
+
+
+## Deterministic quality judge
+
+After sandbox verification, score teacher answers with a transparent local heuristic:
+
+```bash
+python training/teacher_pipeline/quality_judge.py --input data/teacher/verified.jsonl --output data/teacher/scored.jsonl
+```
+
+The tool adds `quality_score`, `quality_status`, `quality_reasons` and a component breakdown. It detects duplicate prompt/response pairs and writes `quality_report.json`. Statuses are:
+
+- `candidate`: strong heuristic signals; still requires human review.
+- `review`: incomplete, weak or not yet sandbox-verified.
+- `rejected`: very weak or duplicate answer.
+
+For code, a record cannot become a candidate unless `verification_status` is already `passed`. The judge never changes sandbox verification or license-review fields. It makes no model/API calls and does not execute code. It does not compare semantic correctness between models: agreement between teachers would not prove correctness. Scores are triage signals, not truth labels or automatic training approval.
+
+Run all tests, including the quality judge:
+
+```bash
+python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
+```
