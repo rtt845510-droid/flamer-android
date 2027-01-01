@@ -57,6 +57,22 @@ class DatasetEvaluatorTests(unittest.TestCase):
             self.assertEqual(report["readiness"]["status"], "clean_for_human_review")
             self.assertIn("Human review remains mandatory", report["readiness"]["note"])
 
+    def test_detects_split_leakage(self):
+        base = {"language": "general", "category": "explanation", "response": "A useful detailed answer.",
+                "verification_status": "not_applicable", "license_reviewed": True, "teacher": "teacher-a"}
+        rows = [
+            {**base, "id": "a", "prompt": "Explain a shared prompt in detail.", "split": "train"},
+            {**base, "id": "b", "prompt": "Explain a shared prompt in detail.", "split": "test"},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "data.jsonl"
+            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            report = audit_dataset(source, root / "report.json", root / "findings.jsonl")
+            self.assertEqual(report["checks"]["split_leakage_prompt_groups"], 1)
+            findings = (root / "findings.jsonl").read_text(encoding="utf-8")
+            self.assertIn("split_leakage_prompt", findings)
+
 
 if __name__ == "__main__":
     unittest.main()
