@@ -13,14 +13,14 @@ SOURCE_URL = (
     "https://huggingface.co/datasets/SonexaAI/"
     "Small-Life-Dataset-ru-eng"
 )
-EMAIL_RE = re.compile(r"\\b[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}\\b")
-PHONE_RE = re.compile(r"(?<!\\w)(?:\\+?\\d[\\d ()-]{7,}\\d)(?!\\w)")
+EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d ()-]{7,}\d)(?!\w)")
 
 
 def normalize(value):
     if not isinstance(value, str):
         return ""
-    return " ".join(value.replace("\\x00", " ").split())
+    return " ".join(value.replace("\x00", " ").split())
 
 
 def is_private_data_suspect(text):
@@ -75,7 +75,7 @@ def prepare(input_path, output_dir, language="Russian", validation_fraction=0.05
                 stats["skipped_invalid"] += 1
                 continue
 
-            combined = question + "\\n" + answer
+            combined = question + "\n" + answer
             if is_private_data_suspect(combined):
                 stats["skipped_possible_personal_data"] += 1
                 continue
@@ -88,9 +88,9 @@ def prepare(input_path, output_dir, language="Russian", validation_fraction=0.05
 
             record_id = str(item.get("id", line_number))
             sort_key = hashlib.sha256(
-                (record_id + "\\0" + digest).encode("utf-8")
+                (record_id + "\0" + digest).encode("utf-8")
             ).hexdigest()
-            text = f"Пользователь: {question}\\nАссистент: {answer}\\n"
+            text = f"Пользователь: {question}\nАссистент: {answer}\n"
             rows.append((sort_key, text))
 
     rows.sort(key=lambda row: row[0])
@@ -104,8 +104,8 @@ def prepare(input_path, output_dir, language="Russian", validation_fraction=0.05
     output_dir.mkdir(parents=True, exist_ok=True)
     train_path = output_dir / "train.txt"
     validation_path = output_dir / "validation.txt"
-    train_text = "\\n".join(row[1].rstrip() for row in train_rows) + "\\n"
-    validation_text = "\\n".join(row[1].rstrip() for row in validation_rows) + "\\n"
+    train_text = "\n".join(row[1].rstrip() for row in train_rows) + "\n"
+    validation_text = "\n".join(row[1].rstrip() for row in validation_rows) + "\n"
     train_path.write_text(train_text, encoding="utf-8")
     validation_path.write_text(validation_text, encoding="utf-8")
 
@@ -118,7 +118,7 @@ def prepare(input_path, output_dir, language="Russian", validation_fraction=0.05
     stats["train_sha256"] = hashlib.sha256(train_path.read_bytes()).hexdigest()
     stats["validation_sha256"] = hashlib.sha256(validation_path.read_bytes()).hexdigest()
     (output_dir / "intake_report.json").write_text(
-        json.dumps(stats, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(stats, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     return stats
