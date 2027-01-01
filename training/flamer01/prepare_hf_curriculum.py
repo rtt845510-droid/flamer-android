@@ -241,7 +241,7 @@ def prepare_cpt_records(records, output_dir):
         if not repository or not path or not isinstance(text, str) or len(text.strip()) < 40:
             stats["skipped_not_repository_code"] += 1
             continue
-        text = text.replace("\\x00", " ").strip()
+        text = text.replace("\x00", " ").strip()
         if EMAIL_RE.search(text) or PHONE_RE.search(text):
             stats["possible_contact_data"] += 1
             continue
