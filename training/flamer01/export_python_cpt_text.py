@@ -20,13 +20,13 @@ def export_python_cpt(input_dir, output_dir):
             ]
             with (filtered / f"{split}.jsonl").open("w", encoding="utf-8") as handle:
                 for row in python_rows:
-                    handle.write(json.dumps(row, ensure_ascii=False) + "\\n")
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
         report = export_cpt(filtered, output_dir)
     report["source_filter"] = {"path_extension": ".py", "case_insensitive": True}
     report["training_approval"] = False
     report["license_review_status"] = "pending_human_review"
     (output_dir / "report.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     return report
