@@ -49,6 +49,36 @@ Outputs:
 - `rejected.jsonl`: rejected records and reasons.
 - `report.json`: counts, category/language distribution, hashes and split sizes.
 
+## Isolated Python verification
+
+The verifier runs submitted Python code only inside Docker; it never falls back
+to host execution. Install Docker and preload the image first (no image pull is
+performed by the verifier):
+
+```bash
+docker pull python:3.11-slim
+python training/teacher_pipeline/verify_sandbox.py --input data/teacher/raw.jsonl --output data/teacher/verified.jsonl
+```
+
+The container is run without network access, with a read-only root filesystem,
+a non-root UID, all Linux capabilities dropped, no-new-privileges, PID/memory/CPU
+limits, a small temporary filesystem, and a 12-second host-side timeout. Only
+Python records with non-empty code and tests are eligible. Any Docker error,
+timeout, malformed output, or failed assertion results in
+`verification_status: "failed"`. A successful result sets it to `"passed"`.
+
+This is a Docker isolation boundary, not a formal proof that a solution is
+correct or safe. Keep Docker and its host kernel patched; do not mount host
+directories or Docker sockets into the container. The verifier never changes
+`license_reviewed`; license review remains a separate human step. It also
+does not execute JavaScript/Kotlin or other languages.
+
+Run the full pipeline test suite:
+
+```bash
+python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
+```
+
 ## Safety and quality boundaries
 
 - Never put API keys, private chats, personal data, customer data or secrets in training data.
