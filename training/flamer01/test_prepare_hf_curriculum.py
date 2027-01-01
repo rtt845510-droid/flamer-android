@@ -52,8 +52,8 @@ class HFCurriculumIntakeTests(unittest.TestCase):
         same = row("same")
         validation = row("same-val", "validation")
         with tempfile.TemporaryDirectory() as tmp:
-            report = prepare_records([same, validation], Path(tmp))
-            self.assertEqual(report["output_records"], {"train": 0, "validation": 1})
+            report = prepare_records([same, row("unique", text="Объясни сложность алгоритма."), validation], Path(tmp))
+            self.assertEqual(report["output_records"], {"train": 1, "validation": 1})
             self.assertEqual(report["counts"]["cross_split_duplicates_excluded_from_train"], 1)
 
     def test_rejects_bad_messages_and_contact_data(self):
