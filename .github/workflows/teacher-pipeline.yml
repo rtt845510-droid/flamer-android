@@ -1,6 +1,7 @@
 name: FLAMER Teacher Pipeline
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feat/flamer-teacher-pipeline
@@ -13,6 +14,9 @@ on:
       - "training/teacher_pipeline/**"
       - "training/flamer01/**"
       - ".github/workflows/teacher-pipeline.yml"
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -29,7 +33,7 @@ jobs:
       - name: Unit tests
         run: |
           python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
-          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source test_prepare_hf_curriculum test_export_cpt_text test_export_python_cpt_text test_model -v
+          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source test_prepare_hf_curriculum test_export_cpt_text test_export_python_cpt_text test_license_auditor test_model -v
 
   audit-public-dialogue-dataset:
     runs-on: ubuntu-latest
@@ -131,6 +135,22 @@ jobs:
           python training/flamer01/export_python_cpt_text.py \
             --input data/processed/ru_en_code_curriculum/cpt \
             --output data/processed/ru_en_code_curriculum/python_training_candidate
+      - name: Restore GitHub license audit cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/flamer-license-audit
+          key: flamer-license-audit-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            flamer-license-audit-${{ github.ref_name }}-
+      - name: Audit Python source licenses at exact Git commits
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python training/flamer01/license_auditor.py \
+            --manifest data/processed/ru_en_code_curriculum/python_training_candidate/train_manifest.jsonl \
+            --manifest data/processed/ru_en_code_curriculum/python_training_candidate/validation_manifest.jsonl \
+            --output .cache/flamer-license-audit \
+            --max-repositories 4500
       - name: Upload curated curriculum and audit
         uses: actions/upload-artifact@v4
         with:
@@ -152,4 +172,6 @@ jobs:
             data/processed/ru_en_code_curriculum/python_training_candidate/train_manifest.jsonl
             data/processed/ru_en_code_curriculum/python_training_candidate/validation_manifest.jsonl
             data/processed/ru_en_code_curriculum/python_training_candidate/report.json
+            .cache/flamer-license-audit/license_audit_report.json
+            .cache/flamer-license-audit/license_audit_records.jsonl
           retention-days: 7
