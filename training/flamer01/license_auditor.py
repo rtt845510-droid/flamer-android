@@ -128,6 +128,68 @@ class GitHubLicenseClient:
             return {"http_status": None, "error": str(exc)[:500], "network_error": True}
 
 
+RAW_LICENSE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md", "LICENCE", "LICENCE.txt", "COPYING", "COPYING.txt", "license", "license.txt", "licence")
+
+def identify_spdx_from_text(text):
+    value = re.sub(r"\s+", " ", str(text or "")).strip().lower()
+    if len(value) < 300:
+        return None
+    found = []
+    if "apache license" in value and "version 2.0" in value and "apache.org/licenses/license-2.0" in value:
+        found.append("Apache-2.0")
+    if "permission is hereby granted, free of charge, to any person obtaining a copy" in value and 'the software is provided "as is"' in value:
+        found.append("MIT")
+    if "redistribution and use in source and binary forms, with or without modification" in value:
+        found.append("BSD-3-Clause" if ("neither the name of" in value or "contributors may be used to endorse or promote" in value) else "BSD-2-Clause")
+    if "permission to use, copy, modify, and/or distribute this software" in value and 'the software is provided "as is"' in value:
+        found.append("ISC")
+    if "this is free and unencumbered software released into the public domain" in value:
+        found.append("Unlicense")
+    if "cc0 1.0 universal" in value and "creativecommons.org/publicdomain/zero/1.0" in value:
+        found.append("CC0-1.0")
+    return found[0] if len(found) == 1 else None
+
+
+class RawGitHubLicenseClient:
+    """Conservative exact-commit raw-file fallback when the REST API is rate-limited."""
+    def __init__(self, timeout=25, delay=0.25):
+        self.timeout, self.delay, self.last_request = timeout, delay, 0.0
+
+    def get_repo_license(self, repo, commit):
+        last_error = None
+        for filename in RAW_LICENSE_NAMES:
+            wait = self.delay - (time.monotonic() - self.last_request)
+            if wait > 0:
+                time.sleep(wait)
+            url = f"https://raw.githubusercontent.com/{repo}/{commit}/{urllib.parse.quote(filename)}"
+            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            self.last_request = time.monotonic()
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    body = response.read(1024 * 1024 + 1)
+                    if len(body) > 1024 * 1024:
+                        return {"http_status": 200, "spdx_id": None, "license_path": filename,
+                                "license_html_url": url, "source_method": "raw_github",
+                                "error": "license file exceeds 1 MiB"}
+                    spdx = identify_spdx_from_text(body.decode("utf-8-sig", errors="replace"))
+                    return {"http_status": response.status, "spdx_id": spdx, "license_name": spdx,
+                            "license_path": filename, "license_html_url": url,
+                            "license_download_url": url,
+                            "license_blob_sha": hashlib.sha1(f"blob {len(body)}\\0".encode("ascii") + body).hexdigest(),
+                            "source_method": "raw_github"}
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    last_error = "no common root license filename found"
+                    continue
+                if exc.code in (403, 429):
+                    return {"http_status": exc.code, "error": f"raw GitHub HTTP {exc.code}",
+                            "rate_limited": True, "rate_limit_kind": "raw_host"}
+                last_error = f"raw GitHub HTTP {exc.code}"
+            except (urllib.error.URLError, TimeoutError, UnicodeError) as exc:
+                last_error = str(exc)[:300]
+        return {"http_status": 404, "spdx_id": None, "error": last_error or "no license file found",
+                "source_method": "raw_github"}
+
 def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=None, delay=0.5):
     output_dir.mkdir(parents=True, exist_ok=True)
     cache_path = output_dir / "github_license_cache.json"
@@ -169,19 +231,32 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
             records.append(record)
 
     client = GitHubLicenseClient(token=token, delay=delay)
+    raw_client = RawGitHubLicenseClient(delay=0.25)
     pending = [key for key in sorted(repo_commits) if key not in cache]
-    processed_now = 0
+    processed_now = api_requests = raw_requests = 0
     rate_limited = False
     rate_limit_details = None
     attempted = {}
+    use_raw_fallback = False
     for key in pending:
         if max_repositories is not None and processed_now >= max_repositories:
             break
         item = repo_commits[key]
-        evidence = client.get_repo_license(item["repository"], item["commit"])
+        if use_raw_fallback:
+            evidence = raw_client.get_repo_license(item["repository"], item["commit"])
+            raw_requests += 1
+        else:
+            evidence = client.get_repo_license(item["repository"], item["commit"])
+            api_requests += 1
+            if evidence.get("rate_limited"):
+                use_raw_fallback = True
+                evidence = raw_client.get_repo_license(item["repository"], item["commit"])
+                raw_requests += 1
+            elif evidence.get("http_status") == 404:
+                evidence = raw_client.get_repo_license(item["repository"], item["commit"])
+                raw_requests += 1
         processed_now += 1
         if evidence.get("rate_limited") or evidence.get("network_error"):
-            # Do not poison the persistent cache with transient failures.
             attempted[key] = evidence
             if evidence.get("rate_limited"):
                 rate_limited = True
@@ -192,14 +267,11 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
                     "retry_after_seconds": evidence.get("retry_after"),
                     "reset_epoch_seconds": evidence.get("rate_limit_reset"),
                     "remaining": evidence.get("rate_limit_remaining"),
-                    "action": "Stopped immediately; rerun after the indicated wait. This response was not cached.",
+                    "action": "Stopped because the available source is rate-limited; rerun later. This response was not cached.",
                 }
                 break
             continue
         cache[key] = evidence
-        if evidence.get("rate_limit_remaining") == "0":
-            rate_limited = True
-            break
 
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
@@ -229,7 +301,9 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
             record["github_license_blob_sha"] = evidence.get("license_blob_sha")
             expected_commit_path = f"/blob/{record['source_commit']}/"
             license_url = evidence.get("license_html_url") or ""
-            if evidence.get("http_status") == 200 and expected_commit_path not in license_url:
+            source_method = evidence.get("source_method", "github_api")
+            record["license_evidence_method"] = source_method
+            if evidence.get("http_status") == 200 and source_method != "raw_github" and expected_commit_path not in license_url:
                 record["audit_status"] = "unverifiable"
                 record["audit_reason"] = "GitHub did not return a license-file URL pinned to the exact source commit"
             elif evidence.get("http_status") == 200 and evidence.get("spdx_id") not in (None, "", "NOASSERTION"):
@@ -266,6 +340,8 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
         "unique_repository_commits": unique_total,
         "unique_repository_commits_with_cached_evidence": unique_checked,
         "repositories_queried_this_run": processed_now,
+        "github_api_requests_this_run": api_requests,
+        "raw_github_requests_this_run": raw_requests,
         "repositories_remaining_without_evidence": unique_total - unique_checked,
         "rate_limited": rate_limited,
         "rate_limit_details": rate_limit_details,
