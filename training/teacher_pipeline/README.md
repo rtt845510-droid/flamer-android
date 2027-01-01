@@ -58,6 +58,34 @@ Outputs:
 - Human review remains necessary. Passing intake is not proof of correctness, security, originality or high educational quality.
 - Do not train on rejected records. Do not tune against the test split.
 
+## Teacher task generator (Python first)
+
+Generate a deterministic task list without calling any model:
+
+```bash
+python training/teacher_pipeline/generate_tasks.py --count 6 --seed 42
+```
+
+To collect draft answers from models already installed in a local Ollama instance:
+
+```bash
+python training/teacher_pipeline/generate_tasks.py --count 6 --ollama-models qwen2.5-coder:7b,deepseek-coder:6.7b --output data/teacher/raw.jsonl
+```
+
+The Ollama adapter talks only to the local Ollama endpoint (default
+`http://127.0.0.1:11434`). It does not call hosted providers or require API keys.
+Model names are examples: use only models that are actually installed locally.
+Every collected record is deliberately marked `verification_status: "pending"`
+and `license_reviewed: false`. It must not enter the curated training set until
+a separate sandbox verifies the code and a human reviews the applicable license.
+Teacher answers are untrusted data; do not execute them directly.
+
+Run generator tests:
+
+```bash
+python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
+```
+
 ## First milestone
 
 The pipeline prepares clean instruction examples. It does not yet train FLAMER. The next milestone is a separate SFT trainer and a controlled evaluation set, after the base-model strategy and compute budget are chosen.
