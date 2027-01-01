@@ -69,9 +69,11 @@ class LicenseAuditorTests(unittest.TestCase):
             self.assertEqual(report2["repositories_queried_this_run"], 0)
             mock_license.assert_not_called()
 
+    @patch("license_auditor.RawGitHubLicenseClient.get_repo_license")
     @patch("license_auditor.GitHubLicenseClient.get_repo_license")
-    def test_rate_limit_leaves_unchecked_records_pending(self, mock_license):
+    def test_rate_limit_leaves_unchecked_records_pending(self, mock_license, mock_raw):
         mock_license.return_value = {"http_status": 403, "rate_limited": True, "error": "API rate limit exceeded"}
+        mock_raw.return_value = {"http_status": 429, "rate_limited": True, "rate_limit_kind": "raw_host", "error": "raw host throttled"}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             manifest = self.write_manifest(root)
@@ -82,7 +84,7 @@ class LicenseAuditorTests(unittest.TestCase):
             self.assertEqual(report["repositories_queried_this_run"], 1)
             cache = json.loads((root / "out" / "github_license_cache.json").read_text())
             self.assertEqual(cache, {})
-            self.assertEqual(report["rate_limit_details"]["kind"], "unknown")
+            self.assertEqual(report["rate_limit_details"]["kind"], "raw_host")
 
     @patch("license_auditor.GitHubLicenseClient.get_repo_license")
     def test_missing_license_is_not_called_license_match(self, mock_license):
