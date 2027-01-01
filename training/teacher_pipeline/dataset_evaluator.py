@@ -135,18 +135,6 @@ def audit_dataset(input_path: Path, report_path: Path, findings_path: Path,
             if split not in {"train", "training", "validation", "val", "test", "testing"}:
                 add(line, "unknown_split_label", split)
 
-    # Build split membership in a separate pass so all records are accounted for.
-    for entry in entries:
-        row = entry["record"]
-        prompt = normalize(row.get("prompt"))
-        response = normalize(row.get("response"))
-        split = normalize(row.get("split")) or normalize(row.get("dataset_split")) or "unspecified"
-        if split == "unspecified" or not prompt:
-            continue
-        prompt_splits[prompt].add(split)
-        if response:
-            pair_splits[fingerprint(prompt + "\\n" + response)].add(split)
-
     for value, lines in ids.items():
         if len(lines) > 1:
             for line in lines:
