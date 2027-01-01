@@ -155,7 +155,7 @@ jobs:
             --manifest data/processed/ru_en_code_curriculum/python_training_candidate/train_manifest.jsonl \
             --manifest data/processed/ru_en_code_curriculum/python_training_candidate/validation_manifest.jsonl \
             --output .cache/flamer-license-audit \
-            --max-repositories 4500 \\\n            --delay 0.5
+            --max-repositories 4500 \
       - name: Upload curated curriculum and audit
         uses: actions/upload-artifact@v4
         with:
