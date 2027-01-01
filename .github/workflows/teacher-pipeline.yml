@@ -27,7 +27,7 @@ jobs:
       - name: Unit tests
         run: |
           python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
-          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source -v
+          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source test_prepare_hf_curriculum -v
 
   audit-public-dialogue-dataset:
     runs-on: ubuntu-latest
@@ -102,4 +102,29 @@ jobs:
             data/processed/humanity/train.txt
             data/processed/humanity/validation.txt
             data/processed/humanity/intake_report.json
+          retention-days: 7
+
+
+  audit-curated-ru-en-code-curriculum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Parquet reader
+        run: python -m pip install --disable-pip-version-check pyarrow
+      - name: Download and curate record-level licensed SFT data
+        run: |
+          python training/flamer01/prepare_hf_curriculum.py \
+            --output data/processed/ru_en_code_curriculum \
+            --cache data/raw/ru_en_code_curriculum
+      - name: Upload curated curriculum and audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: flamer-ru-en-code-curriculum-audit
+          path: |
+            data/processed/ru_en_code_curriculum/train.jsonl
+            data/processed/ru_en_code_curriculum/validation.jsonl
+            data/processed/ru_en_code_curriculum/report.json
           retention-days: 7
