@@ -1,0 +1,184 @@
+name: FLAMER Teacher Pipeline
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/flamer-teacher-pipeline
+    paths:
+      - "training/teacher_pipeline/**"
+      - "training/flamer01/**"
+      - ".github/workflows/teacher-pipeline.yml"
+  pull_request:
+    paths:
+      - "training/teacher_pipeline/**"
+      - "training/flamer01/**"
+      - ".github/workflows/teacher-pipeline.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FLAMER model test dependencies
+        run: python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Compile
+        run: python -m compileall -q training/teacher_pipeline training/flamer01
+      - name: Unit tests
+        run: |
+          python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
+          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source test_prepare_hf_curriculum test_export_cpt_text test_export_python_cpt_text test_license_auditor test_model -v
+
+  audit-public-dialogue-dataset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download first candidate
+        run: |
+          mkdir -p data/raw data/reports data/processed
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://huggingface.co/datasets/SonexaAI/Small-Life-Dataset-ru-eng/resolve/main/train.jsonl \
+            --output data/raw/sonexa_small_life_train.jsonl
+          test -s data/raw/sonexa_small_life_train.jsonl
+      - name: Audit first candidate
+        run: |
+          python training/flamer01/audit_dialogue_source.py \
+            --input data/raw/sonexa_small_life_train.jsonl \
+            --output data/reports/small_life_audit.json
+      - name: Prepare first candidate Russian subset
+        run: |
+          python training/flamer01/prepare_dialogue_jsonl.py \
+            --input data/raw/sonexa_small_life_train.jsonl \
+            --output data/processed/small_life \
+            --language Russian \
+            --validation-fraction 0.05
+      - name: Upload first candidate audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: flamer-sonexa-small-life-audit
+          path: |
+            data/reports/small_life_audit.json
+            data/processed/small_life/train.txt
+            data/processed/small_life/validation.txt
+            data/processed/small_life/intake_report.json
+          retention-days: 7
+
+  audit-humanity-instruction-dataset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download second candidate
+        run: |
+          mkdir -p data/raw data/reports data/processed
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://huggingface.co/datasets/SonexaAI/ru_eng-humanity-dataset/resolve/main/train.jsonl \
+            --output data/raw/sonexa_humanity_train.jsonl
+          test -s data/raw/sonexa_humanity_train.jsonl
+      - name: Audit second candidate
+        run: |
+          python training/flamer01/audit_dialogue_source.py \
+            --input data/raw/sonexa_humanity_train.jsonl \
+            --output data/reports/humanity_audit.json
+      - name: Prepare second candidate Russian subset
+        run: |
+          python training/flamer01/prepare_dialogue_jsonl.py \
+            --input data/raw/sonexa_humanity_train.jsonl \
+            --output data/processed/humanity \
+            --language Russian \
+            --validation-fraction 0.05 \
+            --source-url https://huggingface.co/datasets/SonexaAI/ru_eng-humanity-dataset
+      - name: Upload second candidate audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: flamer-sonexa-humanity-audit
+          path: |
+            data/reports/humanity_audit.json
+            data/processed/humanity/train.txt
+            data/processed/humanity/validation.txt
+            data/processed/humanity/intake_report.json
+          retention-days: 7
+
+
+  # License audit runs only on pushes/manual dispatch to avoid PR token limits.
+  audit-curated-ru-en-code-curriculum:
+    if: github.event_name != 'pull_request'
+    concurrency:
+      group: flamer-license-audit-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Parquet reader
+        run: python -m pip install --disable-pip-version-check pyarrow
+      - name: Download and curate record-level licensed SFT data
+        run: |
+          python training/flamer01/prepare_hf_curriculum.py \
+            --output data/processed/ru_en_code_curriculum \
+            --cache data/raw/ru_en_code_curriculum
+      - name: Export conservative code-only training candidate
+        run: |
+          python training/flamer01/export_cpt_text.py \
+            --input data/processed/ru_en_code_curriculum/cpt \
+            --output data/processed/ru_en_code_curriculum/training_candidate
+      - name: Export Python-only training candidate
+        run: |
+          python training/flamer01/export_python_cpt_text.py \
+            --input data/processed/ru_en_code_curriculum/cpt \
+            --output data/processed/ru_en_code_curriculum/python_training_candidate
+      - name: Restore GitHub license audit cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/flamer-license-audit
+          key: flamer-license-audit-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            flamer-license-audit-${{ github.ref_name }}-
+      - name: Audit Python source licenses at exact Git commits
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python training/flamer01/license_auditor.py \
+            --manifest data/processed/ru_en_code_curriculum/python_training_candidate/train_manifest.jsonl \
+            --manifest data/processed/ru_en_code_curriculum/python_training_candidate/validation_manifest.jsonl \
+            --output .cache/flamer-license-audit \
+            --max-repositories 8000 \
+            --delay 0.6
+      - name: Upload curated curriculum and audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: flamer-ru-en-code-curriculum-audit
+          path: |
+            data/processed/ru_en_code_curriculum/sft/train.jsonl
+            data/processed/ru_en_code_curriculum/sft/validation.jsonl
+            data/processed/ru_en_code_curriculum/sft/report.json
+            data/processed/ru_en_code_curriculum/cpt/train.jsonl
+            data/processed/ru_en_code_curriculum/cpt/validation.jsonl
+            data/processed/ru_en_code_curriculum/cpt/report.json
+            data/processed/ru_en_code_curriculum/training_candidate/train.txt
+            data/processed/ru_en_code_curriculum/training_candidate/validation.txt
+            data/processed/ru_en_code_curriculum/training_candidate/train_manifest.jsonl
+            data/processed/ru_en_code_curriculum/training_candidate/validation_manifest.jsonl
+            data/processed/ru_en_code_curriculum/training_candidate/report.json
+            data/processed/ru_en_code_curriculum/python_training_candidate/train.txt
+            data/processed/ru_en_code_curriculum/python_training_candidate/validation.txt
+            data/processed/ru_en_code_curriculum/python_training_candidate/train_manifest.jsonl
+            data/processed/ru_en_code_curriculum/python_training_candidate/validation_manifest.jsonl
+            data/processed/ru_en_code_curriculum/python_training_candidate/report.json
+            .cache/flamer-license-audit/license_audit_report.json
+            .cache/flamer-license-audit/license_audit_records.jsonl
+          retention-days: 7
