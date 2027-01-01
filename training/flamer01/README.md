@@ -17,7 +17,7 @@ Use only text you have the right to use and whose license/source is recorded. Do
 
 Python 3.10+ is recommended. Install PyTorch using the official command for your CPU/CUDA environment, then install dependencies from requirements.txt in this directory.
 
-## Pipeline
+## Pipeline for ordinary plain-text corpora
 
 1. Put approved .txt source files under data/raw/.
 2. Run: python training/flamer01/prepare_corpus.py --source data/raw --output data/processed
@@ -39,7 +39,6 @@ Before production integration, record dataset provenance, tokenizer/config versi
 
 Before adding any corpus, read [DATASET_POLICY.md](DATASET_POLICY.md) and complete the [FLAMER 0.1 dataset preparation runbook](../../docs/FLAMER_0_1_DATA_PREPARATION.md). Start from [dataset_sources.template.csv](dataset_sources.template.csv). No source is pre-approved; keep entries pending until rights and terms are reviewed.
 
-
 ## Public curriculum audit (review only)
 
 The CI workflow audits the public `sup2ch/ru-en-code-curriculum` dataset. It keeps SFT conversations separate from CPT source-code documents and preserves the upstream train/validation splits.
@@ -60,7 +59,30 @@ The CPT text exporter retains only these license labels for a conservative revie
 
 **Important:** this allowlist is not legal approval. The report remains `training_approval: false` and `license_review_status: pending_human_review`. Do not start training or publish a checkpoint until each source/license and intended use are reviewed. The export is a candidate corpus, not a trained model.
 
-
 ### Python-only CPT candidate
 
 Run `python training/flamer01/export_python_cpt_text.py --input data/processed/ru_en_code_curriculum/cpt --output data/processed/ru_en_code_curriculum/python_training_candidate` to export only `.py` source files. Complete files and per-record source/license manifests are preserved. This remains a review candidate, not training approval.
+
+**Important: do not run the Python candidate through `prepare_corpus.py`.** That utility splits text into individual lines and normalizes whitespace, which can damage Python code structure. The Python exporter already creates train/validation files. After the dataset's licenses and terms have been reviewed and the source is explicitly approved, train the tokenizer and model directly from those files:
+
+```bash
+python training/flamer01/train_tokenizer.py \
+  --input data/processed/ru_en_code_curriculum/python_training_candidate/train.txt \
+  --output-prefix artifacts/flamer01-python \
+  --vocab-size 8000
+
+python training/flamer01/train.py \
+  --config training/flamer01/config.json \
+  --train data/processed/ru_en_code_curriculum/python_training_candidate/train.txt \
+  --validation data/processed/ru_en_code_curriculum/python_training_candidate/validation.txt \
+  --tokenizer artifacts/flamer01-python.model \
+  --output artifacts/flamer01-python-smoke.pt \
+  --steps 2
+
+python training/flamer01/evaluate.py \
+  --checkpoint artifacts/flamer01-python-smoke.pt \
+  --tokenizer artifacts/flamer01-python.model \
+  --prompt "def hello"
+```
+
+The two-step run only checks the training pipeline. The current Python validation set has 28 files, so it is too small to support a strong quality claim. Do not start this run until the license-review gate is complete; no training approval is implied by the export.
