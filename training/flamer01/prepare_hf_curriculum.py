@@ -1,0 +1,236 @@
+"""Download and curate the SFT split of sup2ch/ru-en-code-curriculum.
+
+Only Russian records explicitly marked redistributable are exported. The
+upstream train and validation splits are preserved; reserve is never merged.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+DATASET = "sup2ch/ru-en-code-curriculum"
+PARQUET_API = f"https://huggingface.co/api/datasets/{DATASET}/parquet"
+SOURCE_URL = f"https://huggingface.co/datasets/{DATASET}"
+EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d ()-]{7,}\d)(?!\w)")
+SECRET_RE = re.compile(r"(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*\S{8,}")
+
+
+def canonical_language(value):
+    value = str(value or "").strip().casefold()
+    return {"ru": "Russian", "russian": "Russian", "en": "English", "english": "English"}.get(value, value or "missing")
+
+
+def validate_messages(value):
+    if not isinstance(value, list) or len(value) < 2:
+        return None
+    messages = []
+    for item in value:
+        if not isinstance(item, dict):
+            return None
+        role = str(item.get("role", "")).strip().lower()
+        content = item.get("content")
+        if role not in {"system", "user", "assistant"} or not isinstance(content, str):
+            return None
+        content = content.replace("\x00", " ").strip()
+        if not content:
+            return None
+        messages.append({"role": role, "content": content})
+    if not any(m["role"] == "user" for m in messages):
+        return None
+    if not any(m["role"] == "assistant" for m in messages):
+        return None
+    if messages[-1]["role"] != "assistant":
+        return None
+    return messages
+
+
+def canonical_messages(messages):
+    return json.dumps(messages, ensure_ascii=False, sort_keys=True, separators=(",", ":")).casefold()
+
+
+def prepare_records(records, output_dir):
+    accepted = {"train": [], "validation": []}
+    stats = Counter()
+    seen_by_split = {"train": set(), "validation": set()}
+    candidates = []
+
+    for row in records:
+        stats["rows_read"] += 1
+        if not isinstance(row, dict):
+            stats["invalid_rows"] += 1
+            continue
+        split = str(row.get("split", row.get("source_split", ""))).strip().lower()
+        if split not in accepted:
+            stats["skipped_non_target_split"] += 1
+            continue
+        if canonical_language(row.get("language")) != "Russian":
+            stats["skipped_language"] += 1
+            continue
+        if row.get("redistributable") is not True:
+            stats["skipped_not_redistributable"] += 1
+            continue
+        messages = validate_messages(row.get("messages"))
+        if messages is None:
+            stats["invalid_messages"] += 1
+            continue
+
+        all_text = "\n".join(m["content"] for m in messages)
+        if EMAIL_RE.search(all_text) or PHONE_RE.search(all_text):
+            stats["possible_contact_data"] += 1
+            continue
+        if SECRET_RE.search(all_text):
+            stats["possible_secret_data"] += 1
+            continue
+
+        key = hashlib.sha256(canonical_messages(messages).encode("utf-8")).hexdigest()
+        candidates.append((split, key, row, messages, all_text))
+
+    validation_keys = {key for split, key, *_ in candidates if split == "validation"}
+    for split, key, row, messages, all_text in candidates:
+        if split == "train" and key in validation_keys:
+            stats["cross_split_duplicates_excluded_from_train"] += 1
+            continue
+        if key in seen_by_split[split]:
+            stats["duplicate_messages"] += 1
+            continue
+        seen_by_split[split].add(key)
+
+        record = {
+            "id": str(row.get("record_id") or row.get("id") or key[:16]),
+            "messages": messages,
+            "language": "Russian",
+            "task_family": str(row.get("task_family") or "unknown"),
+            "operation": str(row.get("operation") or "unknown"),
+            "source_id": str(row.get("source_id") or "unknown"),
+            "source_url": str(row.get("source_url") or ""),
+            "license": str(row.get("license") or "missing"),
+            "redistributable": True,
+            "split": split,
+            "quality_scores": row.get("quality_scores") if isinstance(row.get("quality_scores"), dict) else {},
+            "verification": row.get("verification") if isinstance(row.get("verification"), dict) else {},
+        }
+        accepted[split].append(record)
+        stats[f"kept_{split}"] += 1
+        stats[f"task_{record['task_family']}"] += 1
+        stats[f"license_{record['license']}"] += 1
+        stats[f"source_{record['source_id']}"] += 1
+        if any((chr(96) * 3) in m["content"] for m in messages):
+            stats["records_with_code_fences"] += 1
+        if any(re.search(r"(?m)^\s*(def |class |function |import |from |const |let |SELECT\b|git diff)", m["content"]) for m in messages):
+            stats["records_with_code_like_content"] += 1
+
+    if not accepted["train"] or not accepted["validation"]:
+        raise ValueError("Both Russian train and validation splits must contain eligible records")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    file_hashes = {}
+    for split, rows in accepted.items():
+        path = output_dir / f"{split}.jsonl"
+        with path.open("w", encoding="utf-8") as handle:
+            for row in rows:
+                handle.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+        file_hashes[split] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    report = {
+        "dataset": DATASET,
+        "source_url": SOURCE_URL,
+        "configuration": "sft",
+        "source_splits_used": ["train", "validation"],
+        "reserve_split_used": False,
+        "filters": {
+            "language": "Russian",
+            "redistributable": True,
+            "messages": "valid user/assistant conversation ending with assistant",
+            "contact_data_and_secret_scan": "heuristic",
+        },
+        "counts": dict(sorted(stats.items())),
+        "output_records": {split: len(rows) for split, rows in accepted.items()},
+        "output_sha256": file_hashes,
+        "license_policy": "Record-level license preserved; no blanket license or legal approval inferred.",
+        "code_verification": "Upstream code execution is not guaranteed; verification metadata preserved.",
+        "training_approval": False,
+    }
+    (output_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def fetch_parquet_records(cache_dir):
+    try:
+        import pyarrow.parquet as pq
+    except ImportError as exc:
+        raise RuntimeError("Install pyarrow to read the Hugging Face Parquet files") from exc
+
+    request = urllib.request.Request(PARQUET_API, headers={"User-Agent": "FLAMER-dataset-audit/1.0"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+
+    files = payload.get("parquet_files", [])
+    selected = [item for item in files if item.get("config") == "sft" and item.get("split") in {"train", "validation"}]
+    if not selected:
+        config = payload.get("sft", {})
+        selected = [
+            {"split": split, "url": url}
+            for split in ("train", "validation")
+            for url in config.get(split, [])
+        ]
+    if not selected:
+        raise RuntimeError("Hugging Face Parquet API returned no SFT train/validation files")
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    records = []
+    downloaded = []
+    for index, item in enumerate(selected):
+        split = item["split"]
+        url = item.get("url")
+        if not url:
+            continue
+        target = cache_dir / f"sft_{split}_{index}.parquet"
+        request = urllib.request.Request(url, headers={"User-Agent": "FLAMER-dataset-audit/1.0"})
+        with urllib.request.urlopen(request, timeout=180) as response, target.open("wb") as handle:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                handle.write(chunk)
+        table = pq.read_table(target)
+        batch = table.to_pylist()
+        for row in batch:
+            row["split"] = split
+            records.append(row)
+        downloaded.append({
+            "split": split,
+            "url": url,
+            "bytes": target.stat().st_size,
+            "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+            "rows": len(batch),
+        })
+    if not records:
+        raise RuntimeError("No Parquet rows were downloaded")
+    return records, downloaded
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("data/processed/ru_en_code_curriculum"))
+    parser.add_argument("--cache", type=Path, default=Path("data/raw/ru_en_code_curriculum"))
+    args = parser.parse_args()
+    records, downloads = fetch_parquet_records(args.cache)
+    report = prepare_records(records, args.output)
+    report["downloaded_parquet"] = downloads
+    (args.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "output_records": report["output_records"],
+        "counts": report["counts"],
+        "training_approval": False,
+        "report": str(args.output / "report.json"),
+    }, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
