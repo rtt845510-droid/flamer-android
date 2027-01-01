@@ -75,7 +75,7 @@ class HFCurriculumIntakeTests(unittest.TestCase):
 
 
     def test_cpt_keeps_only_redistributable_repository_documents(self):
-        def doc(record_id, split="train", redistributable=True, repository="org/repo", path="src/main.py", text="def add(a, b):\n    return a + b\n"):
+        def doc(record_id, split="train", redistributable=True, repository="org/repo", path="src/main.py", text="def add(a, b):\n    # return the sum of two numeric values\n    return a + b\n"):
             return {
                 "record_id": record_id,
                 "split": split,
@@ -93,7 +93,7 @@ class HFCurriculumIntakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             report = prepare_cpt_records([
                 doc("train-a"),
-                doc("val-a", "validation", text="def multiply(a, b):\n    return a * b\n"),
+                doc("val-a", "validation", text="def multiply(a, b):\n    # return the product of two numeric values\n    return a * b\n"),
                 doc("private", redistributable=False),
                 doc("no-repo", repository="", path=""),
                 doc("pii", text="Contact me at coder@example.com and then do more work."),
