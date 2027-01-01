@@ -8,8 +8,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
-EMAIL_RE = re.compile(r"\\b[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}\\b")
-PHONE_RE = re.compile(r"(?<!\\w)(?:\\+?\\d[\\d ()-]{7,}\\d)(?!\\w)")
+EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d ()-]{7,}\d)(?!\w)")
 
 
 def digest(value: str) -> str:
@@ -85,7 +85,7 @@ def audit(path: Path) -> dict:
                 if key in ids:
                     counts["duplicate_ids"] += 1
                 ids.add(key)
-            pair = digest(question + "\\n" + answer)
+            pair = digest(question + "\n" + answer)
             if pair in pairs:
                 counts["duplicate_qa_pairs"] += 1
             pairs.add(pair)
@@ -95,8 +95,7 @@ def audit(path: Path) -> dict:
             questions.add(qkey)
             if EMAIL_RE.search(question + " " + answer) or PHONE_RE.search(question + " " + answer):
                 counts["possible_contact_data_rows"] += 1
-            quality_note = str(row.get("quality_note", ""))
-            if quality_note:
+            if str(row.get("quality_note", "")):
                 counts["rows_with_quality_notes"] += 1
 
     return {
@@ -132,7 +131,7 @@ def main() -> None:
     args = parser.parse_args()
     report = audit(args.input)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
         "counts": report["counts"],
         "language_distribution": report["language_distribution"],
