@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from prepare_hf_curriculum import prepare_records
+from prepare_hf_curriculum import prepare_records, prepare_cpt_records
 
 
 def row(record_id, split="train", language="ru", redistributable=True, text="Напиши функцию сортировки."):
@@ -72,6 +72,39 @@ class HFCurriculumIntakeTests(unittest.TestCase):
             content = (Path(tmp) / "train.jsonl").read_text(encoding="utf-8")
             self.assertIn('"license":"Apache-2.0"', content)
             self.assertIn('"execution":"not_executed"', content)
+
+
+    def test_cpt_keeps_only_redistributable_repository_documents(self):
+        def doc(record_id, split="train", redistributable=True, repository="org/repo", path="src/main.py", text="def add(a, b):\n    return a + b\n"):
+            return {
+                "record_id": record_id,
+                "split": split,
+                "redistributable": redistributable,
+                "repository": repository,
+                "path": path,
+                "text": text,
+                "language": "Python",
+                "category": "code",
+                "source_id": "commitpackft",
+                "license": "MIT",
+                "document_tokens": 25,
+            }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            report = prepare_cpt_records([
+                doc("train-a"),
+                doc("val-a", "validation", text="def multiply(a, b):\n    return a * b\n"),
+                doc("private", redistributable=False),
+                doc("no-repo", repository="", path=""),
+                doc("pii", text="Contact me at coder@example.com and then do more work."),
+            ], Path(tmp))
+            self.assertEqual(report["output_records"], {"train": 1, "validation": 1})
+            self.assertEqual(report["counts"]["skipped_not_redistributable"], 1)
+            self.assertEqual(report["counts"]["skipped_not_repository_code"], 1)
+            self.assertEqual(report["counts"]["possible_contact_data"], 1)
+            train = (Path(tmp) / "train.jsonl").read_text(encoding="utf-8")
+            self.assertIn('"license":"MIT"', train)
+            self.assertIn('"repository":"org/repo"', train)
 
 
 if __name__ == "__main__":
