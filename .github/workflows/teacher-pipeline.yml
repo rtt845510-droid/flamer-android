@@ -27,7 +27,7 @@ jobs:
       - name: Unit tests
         run: |
           python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
-          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source test_prepare_hf_curriculum test_export_cpt_text test_export_python_cpt_text -v
+          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source test_prepare_hf_curriculum test_export_cpt_text test_export_python_cpt_text test_model -v
 
   audit-public-dialogue-dataset:
     runs-on: ubuntu-latest
