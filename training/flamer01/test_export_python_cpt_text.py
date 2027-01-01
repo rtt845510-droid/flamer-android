@@ -24,19 +24,19 @@ class PythonCPTExportTests(unittest.TestCase):
             source.mkdir()
             rows = [
                 row("py-train", "src/main.py", "train",
-                    "def add(a, b):\\n    # add two numbers safely\\n    return a + b\\n"),
+                    "def add(a, b):\n    # add two numbers safely\n    return a + b\n"),
                 row("js-train", "src/main.js", "train",
-                    "function add(a, b) { return a + b; } // example code\\n"),
+                    "function add(a, b) { return a + b; } // example code\n"),
                 row("py-val", "tests/test_math.PY", "validation",
-                    "def test_add():\\n    # check two numbers safely\\n    assert 1 + 1 == 2\\n"),
+                    "def test_add():\n    # check two numbers safely\n    assert 1 + 1 == 2\n"),
                 row("java-val", "src/Main.java", "validation",
-                    "class Main { int add() { return 2; } } // example code\\n"),
+                    "class Main { int add() { return 2; } } // example code\n"),
             ]
             for split in ("train", "validation"):
                 with (source / f"{split}.jsonl").open("w", encoding="utf-8") as handle:
                     for item in rows:
                         if item["split"] == split:
-                            handle.write(json.dumps(item) + "\\n")
+                            handle.write(json.dumps(item) + "\n")
             report = export_python_cpt(source, output)
             self.assertEqual(report["output_records"], {"train": 1, "validation": 1})
             self.assertEqual(report["source_filter"]["path_extension"], ".py")
