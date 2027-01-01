@@ -164,16 +164,21 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
     pending = [key for key in sorted(repo_commits) if key not in cache]
     processed_now = 0
     rate_limited = False
+    attempted = {}
     for key in pending:
         if max_repositories is not None and processed_now >= max_repositories:
             break
         item = repo_commits[key]
         evidence = client.get_repo_license(item["repository"], item["commit"])
-        cache[key] = evidence
         processed_now += 1
-        if evidence.get("rate_limited"):
-            rate_limited = True
-            break
+        if evidence.get("rate_limited") or evidence.get("network_error"):
+            # Do not poison the persistent cache with transient failures.
+            attempted[key] = evidence
+            if evidence.get("rate_limited"):
+                rate_limited = True
+                break
+            continue
+        cache[key] = evidence
         if evidence.get("rate_limit_remaining") == "0":
             rate_limited = True
             break
@@ -187,7 +192,7 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
             counts["invalid_provenance"] += 1
             enriched.append(record)
             continue
-        evidence = cache.get(record["cache_key"])
+        evidence = cache.get(record["cache_key"], attempted.get(record["cache_key"]))
         if evidence is None:
             record["audit_status"] = "not_checked"
             record["audit_reason"] = "repository was not reached in this run; rerun with the same cache directory"
