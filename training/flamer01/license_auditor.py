@@ -70,7 +70,7 @@ def normalize_license(value):
 
 
 class GitHubLicenseClient:
-    def __init__(self, token=None, timeout=25, delay=0.05):
+    def __init__(self, token=None, timeout=25, delay=0.5):
         self.token = token or os.environ.get("GITHUB_TOKEN")
         self.timeout = timeout
         self.delay = delay
@@ -103,24 +103,32 @@ class GitHubLicenseClient:
                     "license_blob_sha": payload.get("sha"),
                     "rate_limit_remaining": response.headers.get("X-RateLimit-Remaining"),
                     "rate_limit_reset": response.headers.get("X-RateLimit-Reset"),
+                    "retry_after": response.headers.get("Retry-After"),
                 }
         except urllib.error.HTTPError as exc:
             body = exc.read(4096).decode("utf-8", errors="replace")
             remaining = exc.headers.get("X-RateLimit-Remaining")
+            retry_after = exc.headers.get("Retry-After")
+            reset = exc.headers.get("X-RateLimit-Reset")
+            is_rate_limited = exc.code in (403, 429) and (
+                remaining == "0" or exc.code == 429 or "rate limit" in body.lower()
+            )
             result = {
                 "http_status": exc.code,
                 "error": body[:500],
                 "rate_limit_remaining": remaining,
-                "rate_limit_reset": exc.headers.get("X-RateLimit-Reset"),
+                "rate_limit_reset": reset,
+                "retry_after": retry_after,
             }
-            if exc.code in (403, 429) and (remaining == "0" or "rate limit" in body.lower()):
+            if is_rate_limited:
                 result["rate_limited"] = True
+                result["rate_limit_kind"] = "primary" if remaining == "0" else "secondary"
             return result
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             return {"http_status": None, "error": str(exc)[:500], "network_error": True}
 
 
-def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=None, delay=0.05):
+def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=None, delay=0.5):
     output_dir.mkdir(parents=True, exist_ok=True)
     cache_path = output_dir / "github_license_cache.json"
     if cache_path.exists():
@@ -164,6 +172,7 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
     pending = [key for key in sorted(repo_commits) if key not in cache]
     processed_now = 0
     rate_limited = False
+    rate_limit_details = None
     attempted = {}
     for key in pending:
         if max_repositories is not None and processed_now >= max_repositories:
@@ -176,6 +185,15 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
             attempted[key] = evidence
             if evidence.get("rate_limited"):
                 rate_limited = True
+                rate_limit_details = {
+                    "kind": evidence.get("rate_limit_kind", "unknown"),
+                    "http_status": evidence.get("http_status"),
+                    "message": evidence.get("error", ""),
+                    "retry_after_seconds": evidence.get("retry_after"),
+                    "reset_epoch_seconds": evidence.get("rate_limit_reset"),
+                    "remaining": evidence.get("rate_limit_remaining"),
+                    "action": "Stopped immediately; rerun after the indicated wait. This response was not cached.",
+                }
                 break
             continue
         cache[key] = evidence
@@ -198,6 +216,12 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
             record["audit_reason"] = "repository was not reached in this run; rerun with the same cache directory"
         else:
             record["github_http_status"] = evidence.get("http_status")
+            if evidence.get("rate_limited"):
+                record["audit_status"] = "rate_limited_pending"
+                record["audit_reason"] = "GitHub rate limit reached; no license conclusion was made and this result was not cached"
+                counts[record["audit_status"]] += 1
+                enriched.append(record)
+                continue
             record["github_license"] = evidence.get("spdx_id")
             record["github_license_name"] = evidence.get("license_name")
             record["github_license_path"] = evidence.get("license_path")
@@ -235,7 +259,7 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
     unique_checked = sum(1 for key in repo_commits if key in cache)
     report = {
         "auditor": "FLAMER GitHub repository-license auditor",
-        "auditor_version": 1,
+        "auditor_version": 2,
         "scope": "GitHub-detected repository root license at the exact source commit referenced by source_url",
         "input_manifests": [str(Path(p)) for p in manifest_paths],
         "records": len(enriched),
@@ -244,6 +268,7 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
         "repositories_queried_this_run": processed_now,
         "repositories_remaining_without_evidence": unique_total - unique_checked,
         "rate_limited": rate_limited,
+        "rate_limit_details": rate_limit_details,
         "counts_by_record_status": dict(sorted(counts.items())),
         "cache_file": str(cache_path),
         "records_file": str(result_path),
@@ -274,7 +299,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--max-repositories", type=int, default=None,
                         help="Optional per-run API request cap; cached evidence is reused")
-    parser.add_argument("--delay", type=float, default=0.05)
+    parser.add_argument("--delay", type=float, default=0.5)
     args = parser.parse_args()
     report = audit_manifests(args.manifest, args.output, max_repositories=args.max_repositories, delay=args.delay)
     print(json.dumps({
