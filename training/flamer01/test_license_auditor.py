@@ -70,8 +70,12 @@ class LicenseAuditorTests(unittest.TestCase):
             manifest = self.write_manifest(root)
             report = audit_manifests([manifest], root / "out", delay=0)
             self.assertTrue(report["rate_limited"])
-            self.assertEqual(report["counts_by_record_status"]["unverifiable"], 2)
+            self.assertEqual(report["counts_by_record_status"]["rate_limited_pending"], 2)
             self.assertEqual(report["counts_by_record_status"]["invalid_provenance"], 1)
+            self.assertEqual(report["repositories_queried_this_run"], 1)
+            cache = json.loads((root / "out" / "github_license_cache.json").read_text())
+            self.assertEqual(cache, {})
+            self.assertEqual(report["rate_limit_details"]["kind"], "unknown")
 
     @patch("license_auditor.GitHubLicenseClient.get_repo_license")
     def test_missing_license_is_not_called_license_match(self, mock_license):
