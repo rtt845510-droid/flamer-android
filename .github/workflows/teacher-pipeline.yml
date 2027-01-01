@@ -117,6 +117,7 @@ jobs:
       group: flamer-license-audit-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -143,7 +144,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/flamer-license-audit
-          key: flamer-license-audit-${{ github.ref_name }}-${{ github.run_id }}
+          key: flamer-license-audit-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             flamer-license-audit-${{ github.ref_name }}-
       - name: Audit Python source licenses at exact Git commits
@@ -154,7 +155,7 @@ jobs:
             --manifest data/processed/ru_en_code_curriculum/python_training_candidate/train_manifest.jsonl \
             --manifest data/processed/ru_en_code_curriculum/python_training_candidate/validation_manifest.jsonl \
             --output .cache/flamer-license-audit \
-            --max-repositories 4500
+            --max-repositories 4500 \\\n            --delay 0.5
       - name: Upload curated curriculum and audit
         uses: actions/upload-artifact@v4
         with:
