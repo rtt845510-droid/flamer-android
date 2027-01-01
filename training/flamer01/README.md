@@ -86,3 +86,21 @@ python training/flamer01/evaluate.py \
 ```
 
 The two-step run only checks the training pipeline. The current Python validation set has 28 files, so it is too small to support a strong quality claim. Do not start this run until the license-review gate is complete; no training approval is implied by the export.
+
+
+### Exact-commit repository license audit
+
+The CI pipeline runs `license_auditor.py` against both Python manifest splits. It validates that each source URL is a full GitHub commit URL matching the recorded repository, then asks GitHub which repository-level license it detects at that exact commit. The report distinguishes matching labels, mismatches, missing GitHub-detected root licenses, unclassified licenses, invalid provenance, and records not yet checked.
+
+The workflow uses the built-in read-only GitHub Actions token and caches evidence between runs. It checks up to 4,500 new repository/commit pairs per run to stay below normal API limits; use **Actions → FLAMER Teacher Pipeline → Run workflow** again to continue any remaining repositories from the cache.
+
+Run locally:
+
+```bash
+python training/flamer01/license_auditor.py \
+  --manifest data/processed/ru_en_code_curriculum/python_training_candidate/train_manifest.jsonl \
+  --manifest data/processed/ru_en_code_curriculum/python_training_candidate/validation_manifest.jsonl \
+  --output .cache/flamer-license-audit
+```
+
+Set `GITHUB_TOKEN` in the environment to use authenticated GitHub API limits. The auditor never changes `training_approval`: a repository-root license match is only a signal for human review. It does not inspect nested license files, contributor rights, dependencies, dataset-provider terms, or establish that model training/commercial use is permitted.
