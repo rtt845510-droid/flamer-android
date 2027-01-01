@@ -80,7 +80,22 @@ class LicenseAuditorTests(unittest.TestCase):
             root = Path(tmp)
             manifest = self.write_manifest(root)
             report = audit_manifests([manifest], root / "out", delay=0)
-            self.assertEqual(report["counts_by_record_status"]["no_github_detected_root_license"], 2)
+            self.assertEqual(report["counts_by_record_status"]["github_404_unresolved"], 2)
+
+
+    @patch("license_auditor.GitHubLicenseClient.get_repo_license")
+    def test_license_evidence_must_be_pinned_to_source_commit(self, mock_license):
+        mock_license.return_value = {
+            "http_status": 200, "spdx_id": "MIT", "license_name": "MIT License",
+            "license_path": "LICENSE",
+            "license_html_url": "https://github.com/example/project/blob/main/LICENSE",
+            "license_blob_sha": "b" * 40,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = self.write_manifest(root)
+            report = audit_manifests([manifest], root / "out", delay=0)
+            self.assertEqual(report["counts_by_record_status"]["unverifiable"], 2)
 
 
 if __name__ == "__main__":
