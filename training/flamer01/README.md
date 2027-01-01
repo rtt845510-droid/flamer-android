@@ -59,3 +59,8 @@ python training/flamer01/export_cpt_text.py \
 The CPT text exporter retains only these license labels for a conservative review candidate: Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, CC0-1.0, and Unlicense. It keeps code documents and Russian technical text that contains code, preserves whole documents and writes per-record attribution/license manifests. CC-BY-SA/GFDL and other non-allowlisted records are excluded from this text export.
 
 **Important:** this allowlist is not legal approval. The report remains `training_approval: false` and `license_review_status: pending_human_review`. Do not start training or publish a checkpoint until each source/license and intended use are reviewed. The export is a candidate corpus, not a trained model.
+
+
+### Python-only CPT candidate
+
+Run `python training/flamer01/export_python_cpt_text.py --input data/processed/ru_en_code_curriculum/cpt --output data/processed/ru_en_code_curriculum/python_training_candidate` to export only `.py` source files. Complete files and per-record source/license manifests are preserved. This remains a review candidate, not training approval.
