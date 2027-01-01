@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from license_auditor import audit_manifests, parse_github_commit_url
+from license_auditor import audit_manifests, identify_spdx_from_text, parse_github_commit_url
 
 
 SHA = "a" * 40
@@ -19,6 +19,13 @@ class LicenseAuditorTests(unittest.TestCase):
         self.assertIsNone(parse_github_commit_url("https://github.com/example/project", "example/project"))
         self.assertIsNone(parse_github_commit_url(f"https://github.com/example/project/commit/{SHA[:8]}", "example/project"))
         self.assertIsNone(parse_github_commit_url(f"https://evil.example/example/project/commit/{SHA}", "example/project"))
+
+
+    def test_conservative_raw_license_signatures(self):
+        mit = ("MIT License\\n" + "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files. " * 3 + 'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. ' * 3)
+        self.assertEqual(identify_spdx_from_text(mit), "MIT")
+        self.assertIsNone(identify_spdx_from_text("MIT License"))
+        self.assertIsNone(identify_spdx_from_text("This file mentions MIT and Apache licenses but contains no full license text. " * 5))
 
     def write_manifest(self, root):
         manifest = root / "manifest.jsonl"
