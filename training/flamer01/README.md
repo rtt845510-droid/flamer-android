@@ -38,3 +38,24 @@ Before production integration, record dataset provenance, tokenizer/config versi
 ## Dataset preparation
 
 Before adding any corpus, read [DATASET_POLICY.md](DATASET_POLICY.md) and complete the [FLAMER 0.1 dataset preparation runbook](../../docs/FLAMER_0_1_DATA_PREPARATION.md). Start from [dataset_sources.template.csv](dataset_sources.template.csv). No source is pre-approved; keep entries pending until rights and terms are reviewed.
+
+
+## Public curriculum audit (review only)
+
+The CI workflow audits the public `sup2ch/ru-en-code-curriculum` dataset. It keeps SFT conversations separate from CPT source-code documents and preserves the upstream train/validation splits.
+
+Run the curation locally:
+
+```bash
+python -m pip install pyarrow
+python training/flamer01/prepare_hf_curriculum.py \
+  --output data/processed/ru_en_code_curriculum \
+  --cache data/raw/ru_en_code_curriculum
+python training/flamer01/export_cpt_text.py \
+  --input data/processed/ru_en_code_curriculum/cpt \
+  --output data/processed/ru_en_code_curriculum/training_candidate
+```
+
+The CPT text exporter retains only these license labels for a conservative review candidate: Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, CC0-1.0, and Unlicense. It keeps code documents and Russian technical text that contains code, preserves whole documents and writes per-record attribution/license manifests. CC-BY-SA/GFDL and other non-allowlisted records are excluded from this text export.
+
+**Important:** this allowlist is not legal approval. The report remains `training_approval: false` and `license_review_status: pending_human_review`. Do not start training or publish a checkpoint until each source/license and intended use are reviewed. The export is a candidate corpus, not a trained model.
