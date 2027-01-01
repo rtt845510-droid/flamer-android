@@ -203,15 +203,20 @@ def audit_manifests(manifest_paths, output_dir, token=None, max_repositories=Non
             record["github_license_path"] = evidence.get("license_path")
             record["github_license_url"] = evidence.get("license_html_url")
             record["github_license_blob_sha"] = evidence.get("license_blob_sha")
-            if evidence.get("http_status") == 200 and evidence.get("spdx_id") not in (None, "", "NOASSERTION"):
+            expected_commit_path = f"/blob/{record['source_commit']}/"
+            license_url = evidence.get("license_html_url") or ""
+            if evidence.get("http_status") == 200 and expected_commit_path not in license_url:
+                record["audit_status"] = "unverifiable"
+                record["audit_reason"] = "GitHub did not return a license-file URL pinned to the exact source commit"
+            elif evidence.get("http_status") == 200 and evidence.get("spdx_id") not in (None, "", "NOASSERTION"):
                 if record["claimed_license"] == evidence["spdx_id"]:
                     record["audit_status"] = "repository_license_match"
                 else:
                     record["audit_status"] = "license_mismatch"
                     record["audit_reason"] = "dataset license label differs from GitHub-detected repository license at source commit"
             elif evidence.get("http_status") == 404:
-                record["audit_status"] = "no_github_detected_root_license"
-                record["audit_reason"] = "GitHub could not identify a repository root license at this commit; this is not proof that no license exists"
+                record["audit_status"] = "github_404_unresolved"
+                record["audit_reason"] = "GitHub returned 404: repository may be deleted/private or have no GitHub-detected root license; this is not proof that no license exists"
             elif evidence.get("http_status") == 200:
                 record["audit_status"] = "license_unclassified"
                 record["audit_reason"] = "GitHub returned a license file but no SPDX identifier"
