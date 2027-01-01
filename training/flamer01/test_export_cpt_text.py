@@ -30,8 +30,8 @@ class CPTTextExportTests(unittest.TestCase):
             source, output = root / "source", root / "output"
             source.mkdir()
             rows = [
-                record("a", "def add(a, b):\n    return a + b\n"),
-                record("b", "class User:\n    def __init__(self, name):\n        self.name = name\n", split="validation"),
+                record("a", "def add(a, b):\n    # return the sum of two numeric values\n    return a + b\n"),
+                record("b", "class User:\n    def __init__(self, name):\n        # preserve the supplied user name\n        self.name = name\n", split="validation"),
             ]
             for split in ("train", "validation"):
                 with (source / f"{split}.jsonl").open("w", encoding="utf-8") as handle:
@@ -56,7 +56,7 @@ class CPTTextExportTests(unittest.TestCase):
                 record("a", "def add(a, b):\n    return a + b\n"),
                 record("b", "def wiki(x):\n    return x\n", license_name="CC-BY-SA-3.0/GFDL"),
                 record("c", "A long technical paragraph with enough characters.", category="ru_general_technical"),
-                record("d", "def multiply(a, b):\n    return a * b\n", split="validation"),
+                record("d", "def multiply(a, b):\n    # return the product of two numeric values\n    return a * b\n", split="validation"),
             ]
             for split in ("train", "validation"):
                 with (source / f"{split}.jsonl").open("w", encoding="utf-8") as handle:
