@@ -61,14 +61,14 @@ class HFCurriculumIntakeTests(unittest.TestCase):
         bad["messages"] = [{"role": "user", "content": "only user"}]
         pii = row("pii", text="Мой email test@example.com")
         with tempfile.TemporaryDirectory() as tmp:
-            report = prepare_records([bad, pii, row("ok", "validation")], Path(tmp))
+            report = prepare_records([row("train-ok", text="Объясни работу словаря."), bad, pii, row("ok", "validation")], Path(tmp))
             self.assertEqual(report["counts"]["invalid_messages"], 1)
             self.assertEqual(report["counts"]["possible_contact_data"], 1)
             self.assertEqual(report["output_records"]["validation"], 1)
 
     def test_preserves_record_level_license_and_verification(self):
         with tempfile.TemporaryDirectory() as tmp:
-            prepare_records([row("a"), row("b", "validation")], Path(tmp))
+            prepare_records([row("a", text="Напиши функцию сортировки."), row("b", "validation", text="Объясни сложность алгоритма.")], Path(tmp))
             content = (Path(tmp) / "train.jsonl").read_text(encoding="utf-8")
             self.assertIn('"license":"Apache-2.0"', content)
             self.assertIn('"execution":"not_executed"', content)
