@@ -108,6 +108,10 @@ def audit_dataset(input_path: Path, report_path: Path, findings_path: Path,
             key = fingerprint(prompt + "\n" + response)
             pairs[key].append(line)
             prompt_responses[prompt].add(response)
+            if split != "unspecified":
+                pair_splits[key].add(split)
+        if prompt and split != "unspecified":
+            prompt_splits[prompt].add(split)
 
         is_code = language in CODE_LANGUAGES or category in {
             "coding", "debugging", "code_review", "testing", "architecture", "algorithms"
@@ -147,10 +151,17 @@ def audit_dataset(input_path: Path, report_path: Path, findings_path: Path,
                     add(line, "conflicting_answers_same_prompt",
                         f"same normalized prompt has {len(responses)} distinct responses; manual adjudication required")
 
-    for lines in pairs.values():
+    for key, lines in pairs.items():
         if len(lines) > 1:
             for line in lines:
                 add(line, "duplicate_prompt_response", f"duplicate pair on lines {lines}")
+        if len(pair_splits[key]) > 1:
+            for line in lines:
+                add(line, "split_leakage_duplicate_pair", f"same prompt/response appears across splits: {sorted(pair_splits[key])}")
+    for prompt, split_names in prompt_splits.items():
+        if len(split_names) > 1:
+            for line in prompts[prompt]:
+                add(line, "split_leakage_prompt", f"same prompt appears across splits: {sorted(split_names)}")
 
     # Bounded pairwise near-duplicate scan. This is intentionally lexical, not semantic.
     near_pairs = []
