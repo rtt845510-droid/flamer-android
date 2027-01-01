@@ -15,7 +15,7 @@ class SourceAuditTests(unittest.TestCase):
                 {"id": 2, "question": "Как работает Python?", "answer": "Это язык программирования.", "language": "Russian", "category": "Coding"},
                 {"id": 3, "question": "Напиши на test@example.com", "answer": "Хорошо, напишу.", "language": "Russian", "category": "General"},
             ]
-            path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows), encoding="utf-8")
+            path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
             report = audit(path)
             self.assertEqual(report["counts"]["json_objects"], 3)
             self.assertEqual(report["counts"]["duplicate_qa_pairs"], 1)
