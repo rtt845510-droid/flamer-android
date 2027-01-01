@@ -124,7 +124,10 @@ jobs:
         with:
           name: flamer-ru-en-code-curriculum-audit
           path: |
-            data/processed/ru_en_code_curriculum/train.jsonl
-            data/processed/ru_en_code_curriculum/validation.jsonl
-            data/processed/ru_en_code_curriculum/report.json
+            data/processed/ru_en_code_curriculum/sft/train.jsonl
+            data/processed/ru_en_code_curriculum/sft/validation.jsonl
+            data/processed/ru_en_code_curriculum/sft/report.json
+            data/processed/ru_en_code_curriculum/cpt/train.jsonl
+            data/processed/ru_en_code_curriculum/cpt/validation.jsonl
+            data/processed/ru_en_code_curriculum/cpt/report.json
           retention-days: 7
