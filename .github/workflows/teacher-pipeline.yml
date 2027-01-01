@@ -36,32 +36,70 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Download public source dataset
+      - name: Download first candidate
         run: |
           mkdir -p data/raw data/reports data/processed
           curl --fail --location --retry 3 --retry-delay 2 \
             https://huggingface.co/datasets/SonexaAI/Small-Life-Dataset-ru-eng/resolve/main/train.jsonl \
-            --output data/raw/sonexa_train.jsonl
-          test -s data/raw/sonexa_train.jsonl
-      - name: Audit original JSONL
+            --output data/raw/sonexa_small_life_train.jsonl
+          test -s data/raw/sonexa_small_life_train.jsonl
+      - name: Audit first candidate
         run: |
           python training/flamer01/audit_dialogue_source.py \
-            --input data/raw/sonexa_train.jsonl \
-            --output data/reports/source_audit.json
-      - name: Prepare Russian-only dialogue corpus
+            --input data/raw/sonexa_small_life_train.jsonl \
+            --output data/reports/small_life_audit.json
+      - name: Prepare first candidate Russian subset
         run: |
           python training/flamer01/prepare_dialogue_jsonl.py \
-            --input data/raw/sonexa_train.jsonl \
-            --output data/processed \
+            --input data/raw/sonexa_small_life_train.jsonl \
+            --output data/processed/small_life \
             --language Russian \
             --validation-fraction 0.05
-      - name: Upload private-review dataset artifacts
+      - name: Upload first candidate audit
         uses: actions/upload-artifact@v4
         with:
-          name: flamer-sonexa-dataset-audit
+          name: flamer-sonexa-small-life-audit
           path: |
-            data/reports/source_audit.json
-            data/processed/train.txt
-            data/processed/validation.txt
-            data/processed/intake_report.json
+            data/reports/small_life_audit.json
+            data/processed/small_life/train.txt
+            data/processed/small_life/validation.txt
+            data/processed/small_life/intake_report.json
+          retention-days: 7
+
+  audit-humanity-instruction-dataset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download second candidate
+        run: |
+          mkdir -p data/raw data/reports data/processed
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://huggingface.co/datasets/SonexaAI/ru_eng-humanity-dataset/resolve/main/train.jsonl \
+            --output data/raw/sonexa_humanity_train.jsonl
+          test -s data/raw/sonexa_humanity_train.jsonl
+      - name: Audit second candidate
+        run: |
+          python training/flamer01/audit_dialogue_source.py \
+            --input data/raw/sonexa_humanity_train.jsonl \
+            --output data/reports/humanity_audit.json
+      - name: Prepare second candidate Russian subset
+        run: |
+          python training/flamer01/prepare_dialogue_jsonl.py \
+            --input data/raw/sonexa_humanity_train.jsonl \
+            --output data/processed/humanity \
+            --language Russian \
+            --validation-fraction 0.05 \
+            --source-url https://huggingface.co/datasets/SonexaAI/ru_eng-humanity-dataset
+      - name: Upload second candidate audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: flamer-sonexa-humanity-audit
+          path: |
+            data/reports/humanity_audit.json
+            data/processed/humanity/train.txt
+            data/processed/humanity/validation.txt
+            data/processed/humanity/intake_report.json
           retention-days: 7
