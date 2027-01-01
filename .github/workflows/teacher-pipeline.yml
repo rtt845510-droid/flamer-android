@@ -27,7 +27,7 @@ jobs:
       - name: Unit tests
         run: |
           python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
-          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source test_prepare_hf_curriculum test_export_cpt_text -v
+          cd training/flamer01 && python -m unittest test_dialogue_intake test_audit_dialogue_source test_prepare_hf_curriculum test_export_cpt_text test_export_python_cpt_text -v
 
   audit-public-dialogue-dataset:
     runs-on: ubuntu-latest
@@ -124,6 +124,11 @@ jobs:
           python training/flamer01/export_cpt_text.py \
             --input data/processed/ru_en_code_curriculum/cpt \
             --output data/processed/ru_en_code_curriculum/training_candidate
+      - name: Export Python-only training candidate
+        run: |
+          python training/flamer01/export_python_cpt_text.py \
+            --input data/processed/ru_en_code_curriculum/cpt \
+            --output data/processed/ru_en_code_curriculum/python_training_candidate
       - name: Upload curated curriculum and audit
         uses: actions/upload-artifact@v4
         with:
@@ -140,4 +145,9 @@ jobs:
             data/processed/ru_en_code_curriculum/training_candidate/train_manifest.jsonl
             data/processed/ru_en_code_curriculum/training_candidate/validation_manifest.jsonl
             data/processed/ru_en_code_curriculum/training_candidate/report.json
+            data/processed/ru_en_code_curriculum/python_training_candidate/train.txt
+            data/processed/ru_en_code_curriculum/python_training_candidate/validation.txt
+            data/processed/ru_en_code_curriculum/python_training_candidate/train_manifest.jsonl
+            data/processed/ru_en_code_curriculum/python_training_candidate/validation_manifest.jsonl
+            data/processed/ru_en_code_curriculum/python_training_candidate/report.json
           retention-days: 7
