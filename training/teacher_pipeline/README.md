@@ -142,3 +142,20 @@ Run all tests, including the quality judge:
 ```bash
 python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
 ```
+
+
+## Dataset-level evaluator
+
+Audit a scored or verified JSONL dataset before preparing a training split:
+
+```bash
+python training/teacher_pipeline/dataset_evaluator.py --input data/teacher/scored.jsonl
+```
+
+The evaluator writes:
+- `data/teacher/dataset_report.json`: dataset hash, language/category/teacher/license/status distributions, counts and review status.
+- `data/teacher/dataset_findings.jsonl`: line-level findings for missing fields, duplicate IDs, duplicate prompts, repeated prompt/response pairs, conflicting answers to the same prompt, near-duplicate prompts, unverified code, unreviewed licenses, non-candidate quality status and split leakage.
+
+If your JSONL contains a `split` or `dataset_split` field with `train`, `validation` or `test`, the evaluator checks whether identical prompts or prompt/response pairs cross split boundaries. Near-duplicate detection uses token Jaccard similarity (default 0.92), not semantic embeddings. The pairwise scan is skipped above 5,000 records to avoid quadratic runtime.
+
+A report marked `clean_for_human_review` is not training approval. The evaluator cannot determine factual truth, semantic contradictions between differently worded prompts, copyright compatibility or code safety. It does not execute code, call external models or modify source records. Human review remains mandatory.
