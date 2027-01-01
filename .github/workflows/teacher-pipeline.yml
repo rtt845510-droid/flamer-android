@@ -111,6 +111,7 @@ jobs:
           retention-days: 7
 
 
+  # License audit runs only on pushes/manual dispatch to avoid PR token limits.
   audit-curated-ru-en-code-curriculum:
     if: github.event_name != 'pull_request'
     concurrency:
