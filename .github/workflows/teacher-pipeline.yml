@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install FLAMER model test dependencies
+        run: python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile
         run: python -m compileall -q training/teacher_pipeline training/flamer01
       - name: Unit tests
