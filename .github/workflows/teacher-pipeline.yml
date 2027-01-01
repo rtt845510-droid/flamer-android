@@ -6,10 +6,12 @@ on:
       - feat/flamer-teacher-pipeline
     paths:
       - "training/teacher_pipeline/**"
+      - "training/flamer01/**"
       - ".github/workflows/teacher-pipeline.yml"
   pull_request:
     paths:
       - "training/teacher_pipeline/**"
+      - "training/flamer01/**"
       - ".github/workflows/teacher-pipeline.yml"
 
 jobs:
@@ -21,6 +23,45 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile
-        run: python -m compileall -q training/teacher_pipeline
+        run: python -m compileall -q training/teacher_pipeline training/flamer01
       - name: Unit tests
-        run: python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
+        run: |
+          python -m unittest discover -s training/teacher_pipeline -p 'test_*.py' -v
+          cd training/flamer01 && python -m unittest -v
+
+  audit-public-dialogue-dataset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download public source dataset
+        run: |
+          mkdir -p data/raw data/reports data/processed
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://huggingface.co/datasets/SonexaAI/Small-Life-Dataset-ru-eng/resolve/main/train.jsonl \
+            --output data/raw/sonexa_train.jsonl
+          test -s data/raw/sonexa_train.jsonl
+      - name: Audit original JSONL
+        run: |
+          python training/flamer01/audit_dialogue_source.py \
+            --input data/raw/sonexa_train.jsonl \
+            --output data/reports/source_audit.json
+      - name: Prepare Russian-only dialogue corpus
+        run: |
+          python training/flamer01/prepare_dialogue_jsonl.py \
+            --input data/raw/sonexa_train.jsonl \
+            --output data/processed \
+            --language Russian \
+            --validation-fraction 0.05
+      - name: Upload private-review dataset artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: flamer-sonexa-dataset-audit
+          path: |
+            data/reports/source_audit.json
+            data/processed/train.txt
+            data/processed/validation.txt
+            data/processed/intake_report.json
+          retention-days: 7
