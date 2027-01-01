@@ -92,7 +92,7 @@ The two-step run only checks the training pipeline. The current Python validatio
 
 The CI pipeline runs `license_auditor.py` against both Python manifest splits. It validates that each source URL is a full GitHub commit URL matching the recorded repository, then asks GitHub which repository-level license it detects at that exact commit. The report distinguishes matching labels, mismatches, missing GitHub-detected root licenses, unclassified licenses, invalid provenance, and records not yet checked.
 
-The workflow uses the built-in read-only GitHub Actions token and caches evidence between runs. It checks up to 4,500 new repository/commit pairs per run to stay below normal API limits; use **Actions → FLAMER Teacher Pipeline → Run workflow** again to continue any remaining repositories from the cache.
+The workflow uses the built-in read-only GitHub Actions token and caches successful evidence between runs. Each workflow attempt has a distinct cache key, while a restore prefix reuses the latest prior cache; this prevents a rerun of the same run from restoring its own stale cache and skipping cache saves. It checks up to 4,500 new repository/commit pairs per run with a 0.5-second minimum request interval. On a GitHub 403/429 rate-limit response it records `rate_limited_pending`, captures `Retry-After` / reset metadata, stops making requests, and does not cache the failed response. Rerun after the reported wait; completed evidence remains cached. A rate-limited record is pending, not a license mismatch or approval.
 
 Run locally:
 
