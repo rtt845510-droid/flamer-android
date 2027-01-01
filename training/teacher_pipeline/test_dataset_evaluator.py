@@ -67,7 +67,7 @@ class DatasetEvaluatorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "data.jsonl"
-            source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
             report = audit_dataset(source, root / "report.json", root / "findings.jsonl")
             self.assertEqual(report["checks"]["split_leakage_prompt_groups"], 1)
             findings = (root / "findings.jsonl").read_text(encoding="utf-8")
