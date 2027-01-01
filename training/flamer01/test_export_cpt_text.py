@@ -41,7 +41,7 @@ class CPTTextExportTests(unittest.TestCase):
             report = export_cpt(source, output)
             self.assertEqual(report["output_records"], {"train": 1, "validation": 1})
             train = (output / "train.txt").read_text(encoding="utf-8")
-            self.assertIn("def add(a, b):\n    return a + b", train)
+            self.assertIn("def add(a, b):\n    # return the sum of two numeric values\n    return a + b", train)
             manifest = (output / "train_manifest.jsonl").read_text(encoding="utf-8")
             self.assertIn('"license":"MIT"', manifest)
             self.assertIn('"repository":"example/repo"', manifest)
