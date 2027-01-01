@@ -1,4 +1,4 @@
-"""Download and curate the SFT split of sup2ch/ru-en-code-curriculum.
+"""Download and curate the SFT and CPT splits of sup2ch/ru-en-code-curriculum.
 
 Only Russian records explicitly marked redistributable are exported. The
 upstream train and validation splits are preserved; reserve is never merged.
@@ -180,7 +180,7 @@ def fetch_parquet_records(cache_dir, config="sft"):
             for url in config_payload.get(split, [])
         ]
     if not selected:
-        raise RuntimeError("Hugging Face Parquet API returned no SFT train/validation files")
+        raise RuntimeError(f"Hugging Face Parquet API returned no {config} train/validation files")
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     records = []
