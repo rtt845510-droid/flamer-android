@@ -20,7 +20,7 @@ class DialogueIntakeTests(unittest.TestCase):
                 {"id": 5, "question": "Напиши мне на test@example.com", "answer": "Хорошо, напишу.", "language": "Russian"},
             ]
             source.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             output = root / "processed"
@@ -41,7 +41,7 @@ class DialogueIntakeTests(unittest.TestCase):
     def test_rejects_bad_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "bad.jsonl"
-            source.write_text("{bad json}\\n", encoding="utf-8")
+            source.write_text("{bad json}\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 prepare(source, Path(tmp) / "out")
 
