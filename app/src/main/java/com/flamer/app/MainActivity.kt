@@ -441,6 +441,31 @@ private fun FlamerApp(context: Context) {
                         }
                     }
                 },
+                onRunCode = { code ->
+                    if (!sending && code.isNotBlank()) {
+                        val id = active?.id ?: ""
+                        if (id.isNotBlank()) {
+                            val old = active?.messages.orEmpty()
+                            saveMessages(id, old + Msg("```python\n$code\n```", true),
+                                if (old.isEmpty()) "Python: " + code.lineSequence().first().take(32) else null)
+                            draft = ""
+                            attachedImages = emptyList()
+                            sending = true
+                            scope.launch {
+                                try {
+                                    val result = executeFlamerCode(code, context)
+                                    val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
+                                    saveMessages(id, current + Msg(result, false))
+                                } catch (e: Exception) {
+                                    val current = chats.firstOrNull { it.id == id }?.messages.orEmpty()
+                                    saveMessages(id, current + Msg("Не удалось выполнить код: " + (e.message ?: "проверь подключение"), false))
+                                } finally {
+                                    sending = false
+                                }
+                            }
+                        }
+                    }
+                },
                 reasoningEffort = reasoningEffort,
                 onReasoningEffort = {
                     reasoningEffort = it
@@ -504,6 +529,7 @@ private fun ChatScreen(
     modifier: Modifier, chat: Session?, draft: String, onDraft: (String) -> Unit,
     sending: Boolean, imageUris: List<Uri>, onPickImage: () -> Unit, onClearImage: () -> Unit,
     onNew: () -> Unit, onSend: () -> Unit, onRetry: (String) -> Unit,
+    onRunCode: (String) -> Unit,
     reasoningEffort: String, onReasoningEffort: (String) -> Unit,
     selectedModelId: String, modelOptions: List<AiModelOption>, onSelectModel: (String) -> Unit
 ) {
@@ -513,6 +539,7 @@ private fun ChatScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var expandedTerm by remember { mutableStateOf(false) }
     var reasoningMenuOpen by remember { mutableStateOf(false) }
+    var codeMode by remember { mutableStateOf(false) }
     var buddyX by remember { mutableFloatStateOf(-1f) }
     var buddyY by remember { mutableFloatStateOf(-1f) }
     var buddyMood by remember { mutableStateOf("idle") }
@@ -881,8 +908,15 @@ private fun ChatScreen(
                 .padding(start = 9.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onPickImage, enabled = !sending && imageUris.size < 3, modifier = Modifier.size(39.dp)) {
-                Icon(Icons.Default.AddPhotoAlternate, "Прикрепить до 3 фото", tint = if (sending || imageUris.size >= 3) Muted else SoftText, modifier = Modifier.size(20.dp))
+            IconButton(onClick = onPickImage, enabled = !sending && imageUris.size < 3 && !codeMode, modifier = Modifier.size(39.dp)) {
+                Icon(Icons.Default.AddPhotoAlternate, "Прикрепить до 3 фото", tint = if (sending || imageUris.size >= 3 || codeMode) Muted else SoftText, modifier = Modifier.size(20.dp))
+            }
+            TextButton(
+                onClick = { codeMode = !codeMode; if (!codeMode) onClearImage() },
+                enabled = !sending,
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+            ) {
+                Text(if (codeMode) "PY ✓" else "PY", color = if (codeMode) Orange else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             BasicTextField(
                 value = draft, onValueChange = onDraft,
@@ -891,7 +925,7 @@ private fun ChatScreen(
                 cursorBrush = Brush.verticalGradient(listOf(Orange, Color(0xFFFFB17F))),
                 maxLines = 5,
                 decorationBox = { inner ->
-                    Box { if (draft.isEmpty()) Text("Сообщение для FLAMER", color = Muted, fontSize = 15.sp); inner() }
+                    Box { if (draft.isEmpty()) Text(if (codeMode) "Вставь Python-код…" else "Сообщение для FLAMER", color = Muted, fontSize = 15.sp); inner() }
                 }
             )
             Box {
@@ -1044,8 +1078,8 @@ private fun ChatScreen(
                 }
             }
             IconButton(
-                onClick = onSend, enabled = (draft.isNotBlank() || imageAttached) && !sending,
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(if ((draft.isNotBlank() || imageAttached) && !sending) Orange else Color(0xFF353A42))
+                onClick = { if (codeMode) onRunCode(draft) else onSend() }, enabled = ((codeMode && draft.isNotBlank()) || (!codeMode && (draft.isNotBlank() || imageAttached))) && !sending,
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(if (((codeMode && draft.isNotBlank()) || (!codeMode && (draft.isNotBlank() || imageAttached))) && !sending) Orange else Color(0xFF353A42))
             ) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = White, modifier = Modifier.size(19.dp)) }
         }
     }
@@ -1897,6 +1931,47 @@ private suspend fun fetchFlamerLimits(context: Context): JSONObject = withContex
         if (status !in 200..299) throw IllegalStateException("Сервер вернул ошибку ($status).")
         JSONObject(text)
     } finally { connection.disconnect() }
+}
+
+
+private suspend fun executeFlamerCode(code: String, context: Context): String = withContext(Dispatchers.IO) {
+    val accessToken = getFlamerAccessToken(context)
+    val base = BuildConfig.FLAMER_API_BASE_URL.trim().trimEnd('/')
+    if (base.isBlank()) throw IllegalStateException("Адрес AI Core не задан.")
+    val connection = (URL("$base/v1/code/execute").openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 15000
+        readTimeout = 45000
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        setRequestProperty("Authorization", "Bearer $accessToken")
+    }
+    try {
+        val body = JSONObject()
+            .put("language", "python")
+            .put("code", code)
+            .put("timeout_seconds", 8)
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        val json = if (responseText.isNotBlank()) JSONObject(responseText) else JSONObject()
+        if (status !in 200..299) {
+            throw IllegalStateException(json.optString("detail").ifBlank { "Ошибка сервера ($status)." })
+        }
+        val exitCode = json.optInt("exit_code", -1)
+        val stdout = json.optString("stdout")
+        val stderr = json.optString("stderr")
+        buildString {
+            append(if (exitCode == 0) "Выполнение завершено успешно." else "Код завершился с ошибкой (exit code $exitCode).")
+            append("\nВремя: ").append(json.optLong("elapsed_ms")).append(" мс")
+            if (stdout.isNotBlank()) append("\n\nstdout:\n").append(stdout)
+            if (stderr.isNotBlank()) append("\n\nstderr:\n").append(stderr)
+            if (json.optBoolean("output_truncated")) append("\n\n[Вывод ограничен сервером.]")
+        }
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private suspend fun sendToFlamerCore(
