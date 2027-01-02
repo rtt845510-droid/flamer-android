@@ -1,4 +1,6 @@
+import os
 import unittest
+from unittest.mock import patch
 
 from pydantic import ValidationError
 
@@ -17,10 +19,12 @@ class CodeExecutionUnitTests(unittest.TestCase):
 
         policy = NetworkPolicy(type="deny-all")
         self.assertIsNotNone(policy)
-        self.assertTrue(callable(getattr(RenderAsync().sandboxes, "create", None)))
-        self.assertTrue(callable(getattr(RenderAsync().sandboxes, "copy_to", None)))
-        self.assertTrue(callable(getattr(RenderAsync().sandboxes, "exec", None)))
-        self.assertTrue(callable(getattr(RenderAsync().sandboxes, "terminate", None)))
+        with patch.dict(os.environ, {"RENDER_API_KEY": "test-token"}):
+            sandboxes = RenderAsync().sandboxes
+        self.assertTrue(callable(getattr(sandboxes, "create", None)))
+        self.assertTrue(callable(getattr(sandboxes, "copy_to", None)))
+        self.assertTrue(callable(getattr(sandboxes, "exec", None)))
+        self.assertTrue(callable(getattr(sandboxes, "terminate", None)))
         self.assertIsNotNone(SandboxExecExit)
         self.assertIsNotNone(SandboxExecOutput)
 
