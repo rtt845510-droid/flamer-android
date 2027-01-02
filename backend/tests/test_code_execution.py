@@ -1,4 +1,3 @@
-import base64
 import unittest
 
 from pydantic import ValidationError
@@ -12,27 +11,27 @@ from app.code_execution import (
 
 
 class CodeExecutionUnitTests(unittest.TestCase):
-    def test_guest_command_transports_source_as_base64(self):
-        source = "print('hello'); import os"
-        command = _build_guest_command(source, 7)
-        encoded = base64.b64encode(source.encode()).decode()
-        self.assertIn(encoded, command)
+    def test_guest_command_is_fixed_and_applies_resource_limits(self):
+        command = _build_guest_command(7)
         self.assertIn("python -I -S /tmp/flamer_user.py", command)
         self.assertIn("timeout -k 1s 7s", command)
+        self.assertIn("ulimit -t 7", command)
         self.assertIn("ulimit -v 262144", command)
+        self.assertIn("ulimit -f 2048", command)
+        self.assertIn("ulimit -n 64", command)
 
-    def test_user_source_is_not_interpolated_into_shell_command(self):
-        source = "print('x'); touch /tmp/should-not-be-shell-parsed"
-        command = _build_guest_command(source, 3)
+    def test_guest_command_never_contains_user_source(self):
+        source = "print('x'); import os; open('/tmp/pwned', 'w')"
+        command = _build_guest_command(3)
         self.assertNotIn(source, command)
-        encoded = base64.b64encode(source.encode()).decode()
-        self.assertIn(encoded, command)
 
     def test_execution_request_enforces_python_and_time_limit(self):
         request = CodeExecutionRequest(code="print(1)", timeout_seconds=5)
         self.assertEqual(request.language, "python")
         with self.assertRaises(ValidationError):
             CodeExecutionRequest(code="print(1)", timeout_seconds=30)
+        with self.assertRaises(ValidationError):
+            CodeExecutionRequest(language="bash", code="echo unsafe")
 
     def test_execution_request_caps_source_length(self):
         with self.assertRaises(ValidationError):
