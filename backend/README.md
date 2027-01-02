@@ -9,7 +9,8 @@
 - `app/core/context.py` — сборка ограниченного контекста диалога и мультимодального сообщения.
 - `app/core/orchestrator.py` — выбор эффективной модели и подготовка хода диалога.
 - `app/core/runtime.py` — provider-neutral контракт runtime и общие правила.
-- `app/core/groq.py` — адаптер текущего Groq runtime.
+- `app/core/groq.py` — адаптер Groq runtime.
+- `app/main.py` — маршрутизация Groq, DeepSeek (OpenAI-compatible API) и Gemini (Google Generative Language API).
 - `app/core/memory.py` — user-scoped Supabase memory, безопасное извлечение фактов и upsert по стабильному ключу.
 
 ## Memory Engine
@@ -55,7 +56,7 @@ Install dependency from `requirements.txt` (`render==1.5.0`). Confirm that Rende
 - The endpoint does not execute code in the AI Core container.
 - Sandbox cleanup failures are logged with the sandbox ID for operator follow-up.
 - The API returns execution output; it does not yet ask a model to repair code automatically.
-- The endpoint is not wired into the Android UI yet. The client can be added after backend deployment and endpoint verification.
+- Android-клиент поддерживает отдельный режим PY; выполнение требует настроенных Render credentials.
 - Unit tests cover request validation and safe command construction. A live sandbox integration test requires valid Render workspace credentials and must be run only after confirming the workspace and billing.
 
 ## API
@@ -77,6 +78,8 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 export GROQ_API_KEY="your-key"
+export DEEPSEEK_API_KEY="your-key" # optional
+export GEMINI_API_KEY="your-key" # optional
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
@@ -89,7 +92,9 @@ python -m unittest discover -s tests -v
 
 ## Переменные окружения
 
-- `GROQ_API_KEY` — секрет текущего провайдера.
+- `GROQ_API_KEY` — ключ Groq (FLAMER Core, GPT-OSS и Qwen).
+- `DEEPSEEK_API_KEY` — необязательный ключ DeepSeek; включает DeepSeek Chat в меню.
+- `GEMINI_API_KEY` — необязательный ключ Google AI Studio; включает Gemini 2.0 Flash и поддержку изображений.
 - `SUPABASE_URL` — URL проекта Supabase.
 - `SUPABASE_ANON_KEY` — публичный anon key, хранится на сервере.
 - `FLAMER_MODEL` — необязательная текстовая модель.
