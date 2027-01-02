@@ -1,15 +1,16 @@
 """Ephemeral, network-isolated Python execution for authenticated FLAMER users.
 
-Untrusted source is sent only to a disposable Render Sandbox. The Render API
-credential remains in this backend process and is never copied into the guest.
+Untrusted source is uploaded to a disposable Render Sandbox. Render credentials
+remain in this backend process and are never copied into the guest.
 """
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
 import os
+import tempfile
 import time
+from collections import defaultdict, deque
 from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException
@@ -27,6 +28,9 @@ SANDBOX_START_TIMEOUT_SECONDS = 45
 SANDBOX_CREATE_TIMEOUT_SECONDS = 30
 SANDBOX_CLEANUP_TIMEOUT_SECONDS = 12
 _EXECUTION_SLOTS = asyncio.Semaphore(2)
+_USER_EXECUTIONS = defaultdict(deque)
+_USER_RATE_LOCK = asyncio.Lock()
+USER_EXECUTIONS_PER_MINUTE = 5
 
 
 class CodeExecutionRequest(BaseModel):
@@ -44,14 +48,21 @@ class CodeExecutionResponse(BaseModel):
     output_truncated: bool
 
 
-def _build_guest_command(source: str, timeout_seconds: int) -> str:
-    """Build a shell-safe command; source is transported as base64, not shell text."""
-    encoded = base64.b64encode(source.encode("utf-8")).decode("ascii")
-    # Guest-side limits are defense in depth. The microVM is the isolation boundary.
+async def _check_user_rate_limit(user_id: str) -> None:
+    now = time.monotonic()
+    async with _USER_RATE_LOCK:
+        history = _USER_EXECUTIONS[user_id]
+        while history and now - history[0] >= 60:
+            history.popleft()
+        if len(history) >= USER_EXECUTIONS_PER_MINUTE:
+            raise HTTPException(status_code=429, detail="Лимит запусков кода: не более 5 за минуту.")
+        history.append(now)
+
+
+def _build_guest_command(timeout_seconds: int) -> str:
+    """Fixed command; user source is uploaded as a file, never shell-interpolated."""
     return (
         "set +e; "
-        f"printf '%s' '{encoded}' | base64 -d > /tmp/flamer_user.py; "
-        "if [ $? -ne 0 ]; then exit 70; fi; "
         f"ulimit -t {timeout_seconds}; "
         "ulimit -v 262144; "
         "ulimit -f 2048; "
@@ -84,6 +95,7 @@ async def _execute_on_render(source: str, timeout_seconds: int) -> CodeExecution
 
     sandboxes = RenderAsync().sandboxes
     sandbox = None
+    source_path = None
     started = time.perf_counter()
     stdout = ""
     stderr = ""
@@ -94,7 +106,7 @@ async def _execute_on_render(source: str, timeout_seconds: int) -> CodeExecution
         sandbox = await asyncio.wait_for(
             sandboxes.create(
                 timeout_seconds=SANDBOX_LIFETIME_SECONDS,
-                network_policy=NetworkPolicy(type="deny-all", rules=[]),
+                network_policy=NetworkPolicy(type="deny-all"),
             ),
             timeout=SANDBOX_CREATE_TIMEOUT_SECONDS,
         )
@@ -104,10 +116,14 @@ async def _execute_on_render(source: str, timeout_seconds: int) -> CodeExecution
             sandbox.id, timeout_seconds=SANDBOX_START_TIMEOUT_SECONDS
         )
 
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".py", delete=False) as source_file:
+            source_file.write(source)
+            source_path = source_file.name
+        await sandboxes.copy_to(sandbox.id, source_path, "/tmp/flamer_user.py")
+
         async def consume_output():
             nonlocal stdout, stderr, truncated, exit_code
-            command = _build_guest_command(source, timeout_seconds)
-            async for event in sandboxes.exec(sandbox.id, command):
+            async for event in sandboxes.exec(sandbox.id, _build_guest_command(timeout_seconds)):
                 if isinstance(event, SandboxExecOutput):
                     if event.stream == "stderr":
                         stderr, was_truncated = _append_bounded(stderr, event.data)
@@ -138,6 +154,11 @@ async def _execute_on_render(source: str, timeout_seconds: int) -> CodeExecution
         logger.exception("Isolated code execution failed (sandbox_id=%s)", getattr(sandbox, "id", "unknown"))
         raise HTTPException(status_code=502, detail="Не удалось выполнить код в изолированной среде.") from exc
     finally:
+        if source_path:
+            try:
+                os.unlink(source_path)
+            except OSError:
+                logger.warning("Could not remove temporary source file")
         if sandbox is not None:
             try:
                 await asyncio.wait_for(
@@ -145,7 +166,6 @@ async def _execute_on_render(source: str, timeout_seconds: int) -> CodeExecution
                     timeout=SANDBOX_CLEANUP_TIMEOUT_SECONDS,
                 )
             except Exception:
-                # The ID is retained in logs so an operator can inspect cleanup state.
                 logger.exception("Sandbox cleanup unconfirmed id=%s", sandbox.id)
 
 
@@ -162,13 +182,15 @@ def build_code_execution_router(http_client) -> APIRouter:
             raise HTTPException(status_code=401, detail="Для запуска кода нужна активная сессия FLAMER.")
 
         try:
-            await verify_user(http_client, token)
+            authenticated_user = await verify_user(http_client, token)
         except PermissionError:
             raise HTTPException(status_code=401, detail="Сессия FLAMER недействительна.")
         except Exception as exc:
             logger.exception("Could not verify session for code execution")
             raise HTTPException(status_code=503, detail="Не удалось проверить сессию FLAMER.") from exc
 
+        user_id = str(authenticated_user["id"])
+        await _check_user_rate_limit(user_id)
         async with _EXECUTION_SLOTS:
             return await _execute_on_render(request.code, request.timeout_seconds)
 
