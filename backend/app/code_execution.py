@@ -155,7 +155,16 @@ async def _execute_on_render(source: str, timeout_seconds: int) -> CodeExecution
         raise HTTPException(status_code=504, detail="Время выполнения кода истекло.") from exc
     except Exception as exc:
         logger.exception("Isolated code execution failed (sandbox_id=%s)", getattr(sandbox, "id", "unknown"))
-        raise HTTPException(status_code=502, detail="Не удалось выполнить код в изолированной среде.") from exc
+        # Render Sandboxes currently require billing to be enabled on the workspace.
+        # Return an actionable service error instead of presenting it as a Python failure.
+        error_text = str(exc).lower()
+        error_code = getattr(exc, "code", None)
+        if error_code == 402 or "payment information is required" in error_text or "add a card" in error_text:
+            raise HTTPException(
+                status_code=503,
+                detail="Изолированный запуск Python пока недоступен: Render требует добавить платёжный способ в workspace. Код не был запущен.",
+            ) from exc
+        raise HTTPException(status_code=502, detail="Не удалось запустить изолированную среду Python.") from exc
     finally:
         if source_path:
             try:
