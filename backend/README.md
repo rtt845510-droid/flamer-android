@@ -38,7 +38,7 @@ Request body:
 
 The endpoint requires the same Supabase Bearer session as chat. It creates a disposable Render Sandbox for each request and applies a `deny-all` egress policy. The guest receives only the submitted source code; Render API credentials, Supabase credentials, Groq keys, and the backend process environment are not copied into the guest. The sandbox is terminated after execution.
 
-Initial limits: Python only, 12,000 source characters, 1–15 seconds execution time, 12,000 characters per output stream, two concurrent jobs per backend process. The guest runs Python in isolated mode without site packages and with shell-level CPU, memory, file-size, and open-file limits. The microVM is the isolation boundary; this is not a shared host subprocess.
+Initial limits: Python only, 12,000 source characters, 1–15 seconds execution time, 12,000 characters per output stream, two concurrent jobs and five executions per user per minute per backend process. The guest runs Python in isolated mode without site packages and with shell-level CPU, memory, file-size, and open-file limits. The microVM is the isolation boundary; this is not a shared host subprocess.
 
 ### Render setup
 
