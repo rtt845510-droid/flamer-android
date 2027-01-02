@@ -54,6 +54,9 @@ async def _check_user_rate_limit(user_id: str) -> None:
         history = _USER_EXECUTIONS[user_id]
         while history and now - history[0] >= 60:
             history.popleft()
+        if not history:
+            _USER_EXECUTIONS.pop(user_id, None)
+            history = _USER_EXECUTIONS[user_id]
         if len(history) >= USER_EXECUTIONS_PER_MINUTE:
             raise HTTPException(status_code=429, detail="Лимит запусков кода: не более 5 за минуту.")
         history.append(now)
