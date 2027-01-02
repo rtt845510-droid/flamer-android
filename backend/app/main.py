@@ -55,7 +55,7 @@ MODEL_CATALOG = [
      "model": "deepseek-chat", "description": "DeepSeek · отдельный подключаемый провайдер",
      "supports_images": False},
     {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash", "provider": "gemini",
-     "model": "gemini-2.0-flash", "description": "Google Gemini · текст и изображения",
+     "model": "gemini-2.5-flash", "description": "Google Gemini · текст и изображения",
      "supports_images": True},
 ]
 
