@@ -1941,7 +1941,7 @@ private suspend fun executeFlamerCode(code: String, context: Context): String = 
     val connection = (URL("$base/v1/code/execute").openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 15000
-        readTimeout = 45000
+        readTimeout = 120000
         doOutput = true
         setRequestProperty("Content-Type", "application/json; charset=utf-8")
         setRequestProperty("Authorization", "Bearer $accessToken")
