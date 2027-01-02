@@ -40,16 +40,22 @@ STATE_LOCK = asyncio.Lock()
 # photo requests selected under either GPT-OSS option are routed through Qwen Vision.
 MODEL_CATALOG = [
     {"id": "flamer-0.1", "name": "FLAMER 0.1", "provider": "flamer",
-     "model": "flamer-0.1", "description": "Собственная экспериментальная модель FLAMER · runtime в разработке",
+     "model": "flamer-0.1", "description": "Собственная модель FLAMER · runtime ещё разрабатывается",
      "supports_images": False},
     {"id": "flamer-groq", "name": "FLAMER Core", "provider": "groq",
-     "model": MODEL, "description": "GPT-OSS 120B · фото через Qwen Vision",
+     "model": MODEL, "description": "Основная модель FLAMER · GPT-OSS 120B через Groq",
      "supports_images": True},
     {"id": "groq-gpt-oss-20b", "name": "GPT-OSS 20B", "provider": "groq",
-     "model": "openai/gpt-oss-20b", "description": "Быстрее для повседневных задач · фото через Qwen Vision",
+     "model": "openai/gpt-oss-20b", "description": "Быстрая модель через Groq · фото через Qwen Vision",
      "supports_images": True},
     {"id": "groq-qwen3.8-27b", "name": "Qwen 3.8 27B", "provider": "groq",
-     "model": "qwen/qwen3.8-27b", "description": "Мультимодальная модель · текст и фото",
+     "model": "qwen/qwen3.8-27b", "description": "Мультимодальная модель через Groq",
+     "supports_images": True},
+    {"id": "deepseek-chat", "name": "DeepSeek Chat", "provider": "deepseek",
+     "model": "deepseek-chat", "description": "DeepSeek · отдельный подключаемый провайдер",
+     "supports_images": False},
+    {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash", "provider": "gemini",
+     "model": "gemini-2.0-flash", "description": "Google Gemini · текст и изображения",
      "supports_images": True},
 ]
 
@@ -134,31 +140,71 @@ async def _refresh_groq_model_ids():
 def _model_catalog_snapshot():
     now = int(time.time() * 1000)
     result = []
+    provider_keys = {
+        "groq": "GROQ_API_KEY",
+        "deepseek": "DEEPSEEK_API_KEY",
+        "gemini": "GEMINI_API_KEY",
+    }
     for item in MODEL_CATALOG:
         stats = _model_usage(item["id"])
         if item["provider"] == "flamer":
-            result.append({
-                **item,
-                "available": False,
-                "unavailable_reason": "Собственный runtime FLAMER 0.1 ещё разрабатывается. Это не Groq-модель.",
+            result.append({**item, "available": False,
+                "unavailable_reason": "Собственный runtime FLAMER ещё разрабатывается.",
                 "used_tokens_today": int(stats.get("total_tokens") or 0),
-                "requests_today": int(stats.get("requests") or 0),
-                "blocked_until_epoch_ms": 0,
-            })
+                "requests_today": int(stats.get("requests") or 0), "blocked_until_epoch_ms": 0})
             continue
-        provider_ready = bool(os.getenv("GROQ_API_KEY"))
-        model_confirmed = not _GROQ_MODEL_IDS or item["model"] in _GROQ_MODEL_IDS
+        provider = item["provider"]
+        provider_ready = bool(os.getenv(provider_keys[provider]))
+        model_confirmed = provider != "groq" or not _GROQ_MODEL_IDS or item["model"] in _GROQ_MODEL_IDS
+        blocked_until = int(stats.get("blocked_until_epoch_ms") or 0)
         available = provider_ready and model_confirmed and blocked_until <= now
         reason = "" if available else (
-            "Нужен GROQ_API_KEY на сервере" if not provider_ready else
-            "Модель сейчас отсутствует в каталоге Groq" if not model_confirmed else
+            f"Нужен {provider_keys[provider]} на сервере" if not provider_ready else
+            "Модель отсутствует в каталоге Groq" if not model_confirmed else
             stats.get("blocked_reason") or "Временно недоступна"
         )
         result.append({**item, "available": available, "unavailable_reason": reason,
-                       "used_tokens_today": int(stats.get("total_tokens") or 0),
-                       "requests_today": int(stats.get("requests") or 0),
-                       "blocked_until_epoch_ms": int(stats.get("blocked_until_epoch_ms") or 0)})
+            "used_tokens_today": int(stats.get("total_tokens") or 0),
+            "requests_today": int(stats.get("requests") or 0),
+            "blocked_until_epoch_ms": blocked_until})
     return result
+
+def _gemini_payload(messages: list[dict]) -> dict:
+    system_parts = []
+    contents = []
+    for message in messages:
+        role = message.get("role", "user")
+        content = message.get("content", "")
+        if role == "system":
+            system_parts.append({"text": str(content)})
+            continue
+        parts = []
+        if isinstance(content, str):
+            parts.append({"text": content})
+        elif isinstance(content, list):
+            for part in content:
+                if part.get("type") == "text":
+                    parts.append({"text": part.get("text", "")})
+                elif part.get("type") == "image_url":
+                    url = part.get("image_url", {}).get("url", "")
+                    match = re.fullmatch(r"data:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)", url)
+                    if match:
+                        parts.append({"inline_data": {"mime_type": match.group(1),
+                                                       "data": match.group(2)}})
+        if parts:
+            contents.append({"role": "model" if role == "assistant" else "user", "parts": parts})
+    payload = {"contents": contents, "generationConfig": {"maxOutputTokens": 4096}}
+    if system_parts:
+        payload["systemInstruction"] = {"parts": system_parts}
+    return payload
+
+def _extract_gemini_reply(data: dict) -> str:
+    candidates = data.get("candidates") or []
+    parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+    reply = "\\n".join(str(part.get("text", "")) for part in parts if isinstance(part, dict))
+    if not reply.strip():
+        raise ValueError("Gemini returned an empty response")
+    return reply.strip()
 
 def _block_model(model_id, reason, until_ms=None):
     stats = _model_usage(model_id)
@@ -202,6 +248,8 @@ async def close_http_client():
 async def health():
     return {"status": "ok", "service": APP_NAME,
             "groq_configured": bool(os.getenv("GROQ_API_KEY")),
+            "deepseek_configured": bool(os.getenv("DEEPSEEK_API_KEY")),
+            "gemini_configured": bool(os.getenv("GEMINI_API_KEY")),
             "models": len(MODEL_CATALOG)}
 
 @app.post("/v1/auth/anonymous")
@@ -281,13 +329,19 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
     if not selected:
         raise HTTPException(status_code=400, detail="Неизвестная модель.")
     if selected["provider"] == "flamer":
-        raise HTTPException(
-            status_code=503,
-            detail="FLAMER 0.1 пока отображается в каталоге как экспериментальная собственная модель. Её runtime ещё разрабатывается.",
-        )
-    api_key = os.getenv("GROQ_API_KEY")
+        raise HTTPException(status_code=503,
+            detail="Собственный runtime FLAMER ещё разрабатывается.")
+    provider = selected["provider"]
+    key_name = {"groq": "GROQ_API_KEY", "deepseek": "DEEPSEEK_API_KEY",
+                "gemini": "GEMINI_API_KEY"}.get(provider)
+    api_key = os.getenv(key_name or "")
     if not api_key:
-        raise HTTPException(status_code=503, detail="Провайдер этой модели ещё не подключён на сервере.")
+        raise HTTPException(status_code=503,
+            detail=f"Провайдер не подключён: добавь {key_name} в серверные переменные.")
+    if request.image_data or request.image_data_list:
+        if not selected.get("supports_images"):
+            raise HTTPException(status_code=400,
+                detail=f"{selected['name']} не принимает изображения. Выбери Qwen или Gemini.")
 
     incoming_images = request.image_data_list or ([request.image_data] if request.image_data else [])
     if len(incoming_images) > 3:
@@ -342,10 +396,19 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
     except (httpx.HTTPError, SupabaseNotConfigured, ValueError):
         logger.exception("Memory save failed before response generation")
 
-    # All catalogue entries use the already configured Groq key.
-    endpoint = GROQ_URL
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    payload = GroqRuntime().build_payload(selected_model, chat_messages, request.reasoning_effort)
+    headers = {"Content-Type": "application/json"}
+    if provider == "groq":
+        endpoint = GROQ_URL
+        headers["Authorization"] = f"Bearer {api_key}"
+        payload = GroqRuntime().build_payload(selected_model, chat_messages, request.reasoning_effort)
+    elif provider == "deepseek":
+        endpoint = "https://api.deepseek.com/chat/completions"
+        headers["Authorization"] = f"Bearer {api_key}"
+        payload = {"model": selected_model, "messages": chat_messages, "stream": False,
+                   "max_tokens": 4096}
+    else:
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{selected_model}:generateContent?key={api_key}"
+        payload = _gemini_payload(chat_messages)
 
     started = time.perf_counter()
     try:
@@ -383,7 +446,7 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
         raise HTTPException(status_code=502, detail="Не удалось связаться с AI-провайдером.")
 
     try:
-        reply = GroqRuntime().extract_reply(data)
+        reply = _extract_gemini_reply(data) if provider == "gemini" else GroqRuntime().extract_reply(data)
     except ValueError:
         raise HTTPException(status_code=502, detail="Провайдер вернул ответ в неожиданном формате.")
 
@@ -393,9 +456,9 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
         reply = explicit_memory_confirmation(explicit_memory_content, memory_saved)
 
     raw_usage = data.get("usage") or {}
-    used = {"input_tokens": int(raw_usage.get("prompt_tokens") or 0),
-            "output_tokens": int(raw_usage.get("completion_tokens") or 0),
-            "total_tokens": int(raw_usage.get("total_tokens") or 0)}
+    used = {"input_tokens": int(raw_usage.get("prompt_tokens") or raw_usage.get("promptTokenCount") or 0),
+            "output_tokens": int(raw_usage.get("completion_tokens") or raw_usage.get("candidatesTokenCount") or 0),
+            "total_tokens": int(raw_usage.get("total_tokens") or raw_usage.get("totalTokenCount") or 0)}
     async with STATE_LOCK:
         _usage["requests"] += 1
         for key in ("input_tokens", "output_tokens", "total_tokens"):
