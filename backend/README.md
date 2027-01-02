@@ -22,6 +22,42 @@
 - Явные просьбы о сохранении обрабатываются до генерации ответа, чтобы FLAMER не подтверждал неудачную запись.
 - Сохранённые факты добавляются в контекст только для текущего пользователя.
 
+## Isolated Code Execution (v1)
+
+Authenticated endpoint: `POST /v1/code/execute`.
+
+Request body:
+
+```json
+{
+  "language": "python",
+  "code": "print(sum([1, 2, 3]))",
+  "timeout_seconds": 8
+}
+```
+
+The endpoint requires the same Supabase Bearer session as chat. It creates a disposable Render Sandbox for each request and applies a `deny-all` egress policy. The guest receives only the submitted source code; Render API credentials, Supabase credentials, Groq keys, and the backend process environment are not copied into the guest. The sandbox is terminated after execution.
+
+Initial limits: Python only, 12,000 source characters, 1–15 seconds execution time, 12,000 characters per output stream, two concurrent jobs and five executions per user per minute per backend process. The guest runs Python in isolated mode without site packages and with shell-level CPU, memory, file-size, and open-file limits. The microVM is the isolation boundary; this is not a shared host subprocess.
+
+### Render setup
+
+Add these secrets to the AI Core hosting service (not to the Android app and not to the sandbox):
+
+- `RENDER_API_KEY` — Render API key used by the backend SDK.
+- `RENDER_WORKSPACE_ID` — the workspace that owns the Sandboxes.
+
+Install dependency from `requirements.txt` (`render==1.5.0`). Confirm that Render Sandboxes are enabled for the target workspace and that its plan supports the required workload. Sandbox usage may incur separate charges; the endpoint intentionally returns 503 when Render credentials are absent.
+
+### Safety and current limitations
+
+- No arbitrary packages, network access, persistent workspace, file upload, or multi-file projects in v1.
+- The endpoint does not execute code in the AI Core container.
+- Sandbox cleanup failures are logged with the sandbox ID for operator follow-up.
+- The API returns execution output; it does not yet ask a model to repair code automatically.
+- The endpoint is not wired into the Android UI yet. The client can be added after backend deployment and endpoint verification.
+- Unit tests cover request validation and safe command construction. A live sandbox integration test requires valid Render workspace credentials and must be run only after confirming the workspace and billing.
+
 ## API
 
 - `GET /health` — состояние сервера.

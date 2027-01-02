@@ -22,6 +22,8 @@ from app.core.memory import (
     save_explicit_memory, verify_user,
 )
 
+from app.code_execution import build_code_execution_router
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("flamer.ai_core")
 
@@ -188,6 +190,9 @@ class ChatResponse(BaseModel):
     limits: dict = {}
 
 app = FastAPI(title=APP_NAME, version="0.8.0")
+
+# Authenticated, disposable Python execution; guest code runs outside this service.
+app.include_router(build_code_execution_router(_HTTP_CLIENT))
 
 @app.on_event("shutdown")
 async def close_http_client():
