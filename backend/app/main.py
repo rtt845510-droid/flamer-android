@@ -349,9 +349,12 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
 
     # GPT-OSS is text-only. Image requests use the same Qwen vision model regardless
     # of which GPT-OSS option is selected; Qwen can also be selected directly.
-    selected_model, usage_model_id = resolve_model(
-        selected, MODEL_CATALOG, VISION_MODEL, bool(incoming_images)
-    )
+    if provider == "groq":
+        selected_model, usage_model_id = resolve_model(
+            selected, MODEL_CATALOG, VISION_MODEL, bool(incoming_images)
+        )
+    else:
+        selected_model, usage_model_id = selected["model"], selected["id"]
 
     async with STATE_LOCK:
         if _usage.get("date") != _utc_day():
