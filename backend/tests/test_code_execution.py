@@ -11,6 +11,19 @@ from app.code_execution import (
 
 
 class CodeExecutionUnitTests(unittest.TestCase):
+    def test_render_sdk_contract_is_available(self):
+        from render import RenderAsync
+        from render.sandbox import NetworkPolicy, SandboxExecExit, SandboxExecOutput
+
+        policy = NetworkPolicy(type="deny-all")
+        self.assertIsNotNone(policy)
+        self.assertTrue(callable(getattr(RenderAsync().sandboxes, "create", None)))
+        self.assertTrue(callable(getattr(RenderAsync().sandboxes, "copy_to", None)))
+        self.assertTrue(callable(getattr(RenderAsync().sandboxes, "exec", None)))
+        self.assertTrue(callable(getattr(RenderAsync().sandboxes, "terminate", None)))
+        self.assertIsNotNone(SandboxExecExit)
+        self.assertIsNotNone(SandboxExecOutput)
+
     def test_guest_command_is_fixed_and_applies_resource_limits(self):
         command = _build_guest_command(7)
         self.assertIn("python -I -S /tmp/flamer_user.py", command)
