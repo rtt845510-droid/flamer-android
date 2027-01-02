@@ -148,6 +148,7 @@ def _model_catalog_snapshot():
             continue
         provider_ready = bool(os.getenv("GROQ_API_KEY"))
         model_confirmed = not _GROQ_MODEL_IDS or item["model"] in _GROQ_MODEL_IDS
+        blocked_until = int(stats.get("blocked_until_epoch_ms") or 0)
         available = provider_ready and model_confirmed and blocked_until <= now
         reason = "" if available else (
             "Нужен GROQ_API_KEY на сервере" if not provider_ready else
